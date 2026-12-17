@@ -35,6 +35,7 @@ export const BADGES: Badge[] = [
   { id: 'clean', name: 'Sure-footed', desc: 'Finish a Timed round on Normal or Hard without falling in.', icon: '🥾' },
   { id: 'reign', name: 'Long reign', desc: 'Stay the biggest for 60 seconds in a row.', icon: '🏰' },
   { id: 'deep', name: 'Deep winter', desc: 'Last 10 minutes in Endless.', icon: '🌌' },
+  { id: 'regular', name: 'Regular', desc: 'Play the Daily on 3 different days.', icon: '📅' },
   { id: 'ram100', name: 'Battering ram', desc: 'Ram 100 times (over all your games).', icon: '🐏' },
 ];
 export const hatIndex = (id: string) => Math.max(0, HATS.findIndex(h => h.id === id));

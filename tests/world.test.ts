@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { World, LEVELS, MODES, W, CELL, START, WARN, SINK, radiusOf, topSpeed, type Ball } from '../src/world';
+import { World, LEVELS, MODES, FLOES, W, CELL, START, WARN, SINK, radiusOf, topSpeed, type Ball } from '../src/world';
 
 const easy = LEVELS[0], timed = MODES[0], endless = MODES[1];
 /** an empty floe: no bots, just you */
@@ -83,5 +83,12 @@ describe('Snowball world', () => {
   it('in Endless, bots leave a newcomer alone at first', () => {
     const e = new World(LEVELS[2], 3, endless).addPlayer('You', 0), t = new World(LEVELS[2], 3, timed).addPlayer('You', 0);
     expect(e.grace).toBe(25); expect(t.grace).toBe(0); expect(new World(LEVELS[1], 3, endless).addPlayer('You', 0).grace).toBe(40);
+  });
+  it('the Lagoon is a ring with an island, joined by bridges, and Endless never freezes the lagoon over', () => {
+    const w = new World(easy, 4, endless, FLOES[1]);
+    expect(w.solid(W / 2, W / 2)).toBe(true); expect(w.solid(W / 2 + 1200, W / 2) || w.solid(W / 2 - 1200, W / 2)).toBe(true);
+    const ring = (r: number) => { let n = 0; for (let a = 0; a < 360; a++) if (w.solid(W / 2 + Math.cos(a * Math.PI / 180) * r, W / 2 + Math.sin(a * Math.PI / 180) * r)) n++; return n; };
+    expect(ring(560)).toBeGreaterThan(5); expect(ring(560)).toBeLessThan(60);
+    run(w, 200); expect(ring(560)).toBeLessThan(80);
   });
 });

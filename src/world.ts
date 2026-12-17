@@ -33,6 +33,12 @@ export const MODES: Mode[] = [
   { id: 'endless', name: 'Endless', blurb: 'One life, no clock. Bots leave you alone at first (40 s, or 25 on Hard). The floe shrinks to a core and refreezes, and the ice keeps cracking.', round: 0 },
 ];
 
+export interface Floe { id: string; name: string; blurb: string }
+export const FLOES: Floe[] = [
+  { id: 'floe', name: 'Floe', blurb: 'One big round floe.' },
+  { id: 'lagoon', name: 'Lagoon', blurb: 'A ring of ice round open water, with an island in the middle joined by three narrow bridges.' },
+];
+
 export interface Ball {
   id: number; name: string; color: number; hat: number; bot: boolean; skill: number;
   x: number; y: number; vx: number; vy: number; ix: number; iy: number; m: number;
@@ -56,6 +62,7 @@ const D16: [number, number][] = Array.from({ length: 16 }, (_, k) => [Math.cos(k
 
 export class World {
   ice = new Uint8Array(N * N);       // 1 ice, 0 water
+  private base = new Uint8Array(N * N); // where the map has ice at the start (Endless only refreezes there)
   snow = new Float32Array(N * N);    // 0..1 snow on the ice
   crack = new Float32Array(N * N);   // >0: seconds until this cell splits open
   sink = new Float32Array(N * N);    // >0: seconds until this broken-off cell goes under
@@ -71,14 +78,14 @@ export class World {
   private rs: number; private nid = 1; private respawn: number[] = []; private scanT = 0; private crackT: number;
   private ph = [0, 0, 0];
 
-  constructor(public level: Level, seed = 1, public mode: Mode = MODES[0]) {
+  constructor(public level: Level, seed = 1, public mode: Mode = MODES[0], public map: Floe = FLOES[0]) {
     this.rs = (seed >>> 0) || 1;
     this.left = mode.round || Infinity;
     this.ph = [this.rnd() * 6.28, this.rnd() * 6.28, this.rnd() * 6.28];
     const c = W / 2;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const x = (i + 0.5) * CELL - c, y = (j + 0.5) * CELL - c, a = Math.atan2(y, x), d = Math.hypot(x, y), k = j * N + i;
-      if (d < R0 * this.wobble(a, 0)) { this.ice[k] = 1; this.snow[k] = 0.55 + 0.45 * Math.max(0, Math.sin(x * 0.004 + this.ph[0]) * Math.cos(y * 0.0037 + this.ph[1])) + this.rnd() * 0.1; }
+      if (d < R0 * this.wobble(a, 0) && this.shapeAt(d, a)) { this.base[k] = 1; this.ice[k] = 1; this.snow[k] = 0.55 + 0.45 * Math.max(0, Math.sin(x * 0.004 + this.ph[0]) * Math.cos(y * 0.0037 + this.ph[1])) + this.rnd() * 0.1; }
     }
     this.crackT = 8 + this.rnd() * 4;
     const n = level.bots;
@@ -86,6 +93,21 @@ export class World {
     this.count(); this.board = this.ranked();
   }
 
+  /** which way is safest, and how far from it (0..1): the middle of the floe, or on the Lagoon the middle of the ring or the island */
+  private home(b: Ball): [number, number] {
+    const c = W / 2, dx = b.x - c, dy = b.y - c, d = Math.hypot(dx, dy) || 1, R = this.reach();
+    if (this.map.id !== 'lagoon' || d < 560) return [Math.atan2(-dy, -dx), d / R];
+    const mid = (800 + Math.max(820, R)) / 2, a = Math.atan2(dy, dx);
+    return [d < mid ? a : a + Math.PI, Math.abs(d - mid) / (R - 760 + 1) * 1.5];
+  }
+  /** the map's own shape, on top of the round coast */
+  private shapeAt(d: number, a: number) {
+    if (this.map.id !== 'lagoon') return true;
+    if (d < 360 * (1 + 0.08 * Math.sin(5 * a + this.ph[1]))) return true; // the island
+    if (d > 760 * (1 + 0.07 * Math.sin(4 * a + this.ph[2]))) return true; // the ring
+    for (let q = 0; q < 3; q++) { let da = Math.abs(a - (this.ph[0] + q * 2.0944)) % 6.2832; if (da > 3.1416) da = 6.2832 - da; if (da * d < 95) return true; } // bridges
+    return false;
+  }
   rnd() { // mulberry32
     this.rs = (this.rs + 0x6d2b79f5) | 0;
     let t = Math.imul(this.rs ^ (this.rs >>> 15), 1 | this.rs);
@@ -114,6 +136,7 @@ export class World {
     for (let i = 0; i < 30; i++) {
       const a = this.rnd() * 6.283, d = Math.sqrt(this.rnd()) * R * 0.75, x = W / 2 + Math.cos(a) * d, y = W / 2 + Math.sin(a) * d;
       if (!this.solid(x, y)) continue;
+      { const k = this.cellAt(x, y); if (this.sink[k] > 0 || this.crack[k] > 0) continue; }
       let s = Math.min(this.edgeGap(x, y, 400), 400);
       for (const b of this.balls) if (b.alive) s = Math.min(s, Math.hypot(b.x - x, b.y - y) - radiusOf(b.m) - 60);
       if (s > bs) { bs = s; best = [x, y]; }
@@ -251,7 +274,7 @@ export class World {
           if (d > (R * 1.12) ** 2 || (d > (R * 0.9) ** 2 && Math.sqrt(d) > R * this.wobble(Math.atan2(y, x), this.time))) { this.ice[k] = 0; this.snow[k] = 0; this.crack[k] = 0; this.sink[k] = 0; this.dirty = true; this.shape++; }
         } else if (!this.mode.round && !this.crack[k] && !this.sink[k] && this.rnd() < 0.02 * st * 4) { // Endless: holes and bays freeze over
           const x = (i + 0.5) * CELL - c, y = (j + 0.5) * CELL - c, d = Math.hypot(x, y);
-          if (d < R * this.wobble(Math.atan2(y, x), this.time) * 0.97 && this.next(i, j)) { this.ice[k] = 1; this.snow[k] = 0.1; this.dirty = true; this.shape++; }
+          if (this.base[k] && d < R * this.wobble(Math.atan2(y, x), this.time) * 0.97 && this.next(i, j)) { this.ice[k] = 1; this.snow[k] = 0.1; this.dirty = true; this.shape++; }
         }
       }
       this.count(); this.dirty = true;
@@ -365,7 +388,7 @@ export class World {
     }
     // already sliding toward water? pull straight back toward the middle
     const vx = b.vx + b.ix, vy = b.vy + b.iy;
-    if (sp > 40) for (let d = r; d < r + sp * 0.6 * (0.5 + sk); d += CELL) if (!this.solid(b.x + vx / sp * d, b.y + vy / sp * d)) { const to = Math.atan2(c - b.y, c - b.x); for (let k = 0; k < 16; k++) sc[k] += 1.5 * Math.cos(k * 0.3927 - to); break; }
+    if (sp > 40) for (let d = r; d < r + sp * 0.6 * (0.5 + sk); d += CELL) if (!this.solid(b.x + vx / sp * d, b.y + vy / sp * d)) { const [to] = this.home(b); for (let k = 0; k < 16; k++) sc[k] += 1.5 * Math.cos(k * 0.3927 - to); break; }
     // others
     let prey: Ball | null = null, pv = 0;
     for (const o of this.balls) {
@@ -393,7 +416,7 @@ export class World {
     // snow
     for (let k = 0; k < 16; k++) { const kk = this.cellAt(b.x + D16[k][0] * (r + 70), b.y + D16[k][1] * (r + 70)); if (kk >= 0 && this.ice[kk]) sc[k] += this.snow[kk] * 0.7; }
     // a little pull to the middle, more for big balls (they have more to lose), and some wobble
-    const to = Math.atan2(c - b.y, c - b.x), dc = Math.hypot(c - b.x, c - b.y) / this.reach();
+    const [to, dc] = this.home(b);
     let best = 0, bs = -1e9;
     for (let k = 0; k < 16; k++) {
       const v = sc[k] + Math.cos(k * 0.3927 - to) * dc * (0.25 + sk * 0.5) + 0.25 * (D16[k][0] * b.dx + D16[k][1] * b.dy) + (this.rnd() - 0.5) * (1 - sk) * 0.9;

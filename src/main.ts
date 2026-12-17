@@ -1,5 +1,5 @@
 import './style.css';
-import { World, LEVELS, MODES, COLORS, W, RAM_CD, RAM_MIN, radiusOf, type Ball, type Level, type Mode } from './world';
+import { World, LEVELS, MODES, FLOES, COLORS, W, RAM_CD, RAM_MIN, radiusOf, type Ball, type Level, type Mode, type Floe } from './world';
 import { Renderer } from './render';
 import { HATS, BADGES, hatIndex, unlockOf } from './meta';
 import { initAudio, setSound, setTense, setPlaying, suspend, sfx, type SoundMode } from './audio';
@@ -24,9 +24,18 @@ let badges = store.get<Record<string, number>>('badges', {}); if (!badges || typ
 let hat = String(store.get('hat', 'none'));
 const owned = (id: string) => { const u = unlockOf(id); return id === 'none' || (!!u && !!badges[u.id]); };
 if (!HATS.some(h => h.id === hat) || !owned(hat)) hat = 'none';
-const bestKey = (m = mode, l = level) => `${m.id}:${l.id}`;
+let floe: Floe = FLOES.find(f => f.id === store.get('map', 'floe')) ?? FLOES[0];
+// the Daily: one seeded Timed round per calendar day, the same floe and bots for everyone
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const dayNo = (s: string) => Math.floor(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5);
+const dailyFloe = (s: string) => FLOES[dayNo(s) % FLOES.length];
+let daily = '', saved: { mode: Mode; level: Level; floe: Floe } | null = null;
+let dailies = store.get<Record<string, number>>('dailies', {}); if (!dailies || typeof dailies !== 'object') dailies = {};
+/** saves from before maps keep their plain mode:level keys for the Floe */
+const bestKey = (m = mode, l = level) => daily ? `daily:${daily}` : `${m.id}:${l.id}${floe.id === 'floe' ? '' : ':' + floe.id}`;
+const label = () => daily ? 'today’s Daily' : `${mode.name} · ${level.name}${floe.id === 'floe' ? '' : ' · ' + floe.name}`;
 
-let world = new World(level, seed(), mode), me: Ball | null = null;
+let world = new World(level, seed(), mode, floe), me: Ball | null = null;
 let state: 'menu' | 'play' | 'dying' | 'over' | 'paused' = 'menu';
 let topSince = -1, prevTop: Ball | null = null, brokeNear = -9, deadAt = 0, focus = { x: W / 2, y: W / 2, r: 60 }, milestone = 0, lastTick = 0, killer = '', hold = 0, topped = 9, timeUp = false, why = '';
 let koTimes: number[] = [], chased = -1, runBadges: string[] = [], bestRank = 99;
@@ -46,12 +55,16 @@ function menu() {
   R.swatch($<HTMLCanvasElement>('preview'), color, hatIndex(hat));
   $('modes').innerHTML = MODES.map(m => `<button type="button" class="${m === mode ? 'on' : ''}" aria-pressed="${m === mode}" data-m="${m.id}">${m.name}</button>`).join('');
   $('levels').innerHTML = LEVELS.map(l => `<button type="button" class="${l === level ? 'on' : ''}" aria-pressed="${l === level}" data-l="${l.id}">${l.name}</button>`).join('');
-  $('blurb').innerHTML = `<b>${mode.name}:</b> ${mode.blurb}<br><b>${level.name}:</b> ${level.blurb}`;
+  $('floes').innerHTML = FLOES.map(f => `<button type="button" class="${f === floe ? 'on' : ''}" aria-pressed="${f === floe}" data-f="${f.id}">${f.name}</button>`).join('');
+  $('blurb').innerHTML = `<b>${mode.name}:</b> ${mode.blurb}<br><b>${level.name}:</b> ${level.blurb}<br><b>${floe.name}:</b> ${floe.blurb}`;
   const b = best[bestKey()];
-  $('best').textContent = b ? `Your best on ${mode.name} · ${level.name}: ${fmt(b)}` : '';
+  $('best').textContent = b ? `Your best on ${label()}: ${fmt(b)}` : '';
+  const d = today(), db = best[`daily:${d}`];
+  $('daily').innerHTML = `Daily · ${dailyFloe(d).name}<small>${db ? `today’s best ${fmt(db)}` : 'Timed · Normal · same floe for everyone'}</small>`;
   $('badges-btn').textContent = `Badges ${BADGES.filter(s => badges[s.id]).length}/${BADGES.length}`;
 }
-const fresh = () => { world = new World(level, seed(), mode); R.reset(); menu(); };
+const fresh = () => { world = new World(level, seed(), mode, floe); R.reset(); menu(); };
+$('floes').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (b) { floe = FLOES.find(f => f.id === b.dataset.f)!; store.set('map', floe.id); fresh(); } };
 $('colors').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (b) { color = +b.dataset.i!; store.set('color', color); menu(); } };
 $('hats').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; const id = b.dataset.h!;
   if (owned(id)) { hat = id; store.set('hat', hat); menu(); } else { const u = unlockOf(id); $('best').textContent = `${HATS[hatIndex(id)].name}: earn “${u?.name}” (${u?.desc.replace(/\.$/, '')})`; } };
@@ -77,11 +90,21 @@ function book() {
 }
 
 function show(id: string | null) { for (const o of ['menu', 'how', 'over', 'paused', 'book']) $(o).hidden = o !== id; }
-function start() {
+function startDaily() {
   if (state === 'play' || state === 'paused') return;
+  if (!daily) saved = { mode, level, floe };
+  daily = today(); mode = MODES[0]; level = LEVELS[1]; floe = dailyFloe(daily);
+  dailies = { ...dailies, [daily]: 1 }; store.set('dailies', dailies);
+  start(dayNo(daily) * 7919 + 13);
+  if (Object.keys(dailies).length >= 3) earn('regular');
+}
+function endDaily() { if (daily && saved) { ({ mode, level, floe } = saved); } daily = ''; saved = null; }
+function start(fixed?: number) {
+  if (state === 'play' || state === 'paused') return;
+  if (fixed === undefined && daily) return startDaily(); // "Play again" after a Daily replays it
   (document.activeElement as HTMLElement | null)?.blur();
   initAudio(); setSound(sound);
-  world = new World(level, seed(), mode); R.reset(); toastEnd = 0;
+  world = new World(level, typeof fixed === 'number' ? fixed : seed(), mode, floe); R.reset(); toastEnd = 0;
   me = world.addPlayer('You', color, hatIndex(hat));
   bank = { kos: 0, rams: 0, peak: 0, falls: 0, born: world.time }; backAt = 0; milestone = 0; lastTick = 0; killer = ''; why = ''; hold = 0; topped = 9; shown = 0; state = 'play'; pointer.on = false; timeUp = false; runBadges = []; koTimes = []; chased = -1; bestRank = 99; stickEnd();
   R.frame(me.x, me.y, radiusOf(me.m));
@@ -105,7 +128,7 @@ function over() {
   $('o-size').textContent = fmt(size); $('o-rank').textContent = timeUp && place ? '#' + place : bestRank < 99 ? '#' + bestRank : '-';
   $('o-kos').textContent = '' + kos(); $('o-rams').textContent = '' + rams();
   $('o-time').textContent = clock(world.time - bank.born);
-  $('o-best').textContent = rec ? (old ? `New best on ${mode.name} · ${level.name}! It was ${fmt(old)}.` : `Your first score on ${mode.name} · ${level.name}!`) : `Best on ${mode.name} · ${level.name}: ${fmt(old)}`;
+  $('o-best').textContent = rec ? (old ? `New best on ${label()}! It was ${fmt(old)}.` : `Your first score on ${label()}!`) : `Best on ${label()}: ${fmt(old)}`;
   $('o-new').innerHTML = runBadges.map(id => { const s = BADGES.find(q => q.id === id)!; return `<li><i>${s.icon}</i>${s.name}</li>`; }).join('');
   $('o-new').hidden = !runBadges.length;
   $('hud').hidden = true; show('over'); setPlaying(false); if (rec && old) sfx.star();
@@ -117,10 +140,10 @@ function rollBack() {
   me = world.addPlayer('You', color, hatIndex(hat)); backAt = 0; state = 'play'; shown = 0; topped = 9; chased = -1;
   R.frame(me.x, me.y, radiusOf(me.m)); toast('Back on the ice! Your knock-offs still count', 2200);
 }
-function toMenu() { state = 'menu'; me = null; setPlaying(false); $('hud').hidden = true; show('menu'); fresh(); }
+function toMenu() { endDaily(); state = 'menu'; me = null; setPlaying(false); $('hud').hidden = true; show('menu'); fresh(); }
 function pause() { if (state !== 'play') return; state = 'paused'; setPlaying(false); stickEnd(); keys.clear(); show('paused'); }
 function resume() { if (state !== 'paused') return; state = 'play'; initAudio(); setPlaying(true); show(null); last = performance.now(); (document.activeElement as HTMLElement | null)?.blur(); }
-$('play').onclick = start; $('again').onclick = start; $('to-menu').onclick = toMenu; $('pause').onclick = pause; $('resume').onclick = resume;
+$('play').onclick = () => { endDaily(); start(); }; $('daily').onclick = startDaily; $('again').onclick = () => start(); $('to-menu').onclick = toMenu; $('pause').onclick = pause; $('resume').onclick = resume;
 $('quit').onclick = () => { if (state === 'paused' && me) { why = 'You stepped off the ice'; me.alive = false; world.balls = world.balls.filter(b => b !== me); over(); } };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); suspend(document.hidden); });
 
