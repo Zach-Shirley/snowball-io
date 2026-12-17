@@ -37,8 +37,8 @@ describe('Snowball world', () => {
     const tiny = w.add({ m: 10 }); expect(w.ram(tiny)).toBe(false);
   });
   it('knocking a ball into the sea credits the hitter with a KO and some of its snow', () => {
-    const w = bare(), me = w.addPlayer('You', 0), v = w.add({ x: W / 2 + 1500, y: W / 2, m: 50 });
-    me.safe = 0; me.m = 100; v.lastHit = me.id; v.lastHitT = w.time; v.ix = 900;
+    const w = bare(), me = w.addPlayer('You', 0), v = w.add({ x: W / 2 + 1600, y: W / 2, m: 50 });
+    me.safe = 0; me.m = 100; v.lastHit = me.id; v.lastHitT = w.time; v.ix = 1300;
     const m0 = me.m; let by: Ball | null = null; run(w, 3, () => { for (const e of w.events) if (e.type === 'fall' && e.b === v) by = e.by; });
     expect(by).toBe(me); expect(me.kos).toBe(1); expect(me.m).toBeGreaterThan(m0 + 10);
   });
