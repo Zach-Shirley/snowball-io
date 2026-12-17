@@ -8,8 +8,11 @@ interface Text { x: number; y: number; s: string; c: string; t: number }
 interface Roll { m: number[] } // each ball's spin, as a 3x3 rotation
 
 // speckles on the snowball's surface, so you can see it roll
-const SPECK: [number, number, number][] = [];
-for (let i = 0; i < 9; i++) { const z = 1 - 2 * (i + 0.5) / 9, r = Math.sqrt(1 - z * z), a = i * 2.39996; SPECK.push([Math.cos(a) * r, Math.sin(a) * r, z]); }
+// what's stuck in the snow: kind 0 grit, 1 a white clump, 2 a twig; spread evenly over the sphere
+const SPECK: [number, number, number, number][] = [];
+for (let i = 0; i < 16; i++) { const z = 1 - 2 * (i + 0.5) / 16, r = Math.sqrt(1 - z * z), a = i * 2.39996; SPECK.push([Math.cos(a) * r, Math.sin(a) * r, z, i % 3 === 1 ? 1 : i % 7 === 3 ? 2 : 0]); }
+// a band of packed snow round the ball (a great circle), so the roll reads at a glance
+const SEAM: [number, number, number][] = Array.from({ length: 28 }, (_, i) => { const a = i / 28 * 6.2832; return [Math.cos(a), Math.sin(a) * 0.94, Math.sin(a) * 0.34]; });
 
 const T = N * 2; // the snow texture is twice the grid, with crisp tone bands
 // a fixed sparkle per texel, so fresh snow glitters a little and the bands get a natural edge
@@ -58,7 +61,16 @@ export class Renderer {
     if (this.parts.length > 300) return;
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, s = speed * (0.3 + Math.random()); this.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, r: size * (0.5 + Math.random()), c, t: 0, life: 0.45 + Math.random() * 0.45, g: grav }); }
   }
-  ring(x: number, y: number, r: number, c: string, w = 0.18) { this.rings.push({ x, y, r, c, t: 0, w }); }
+  ring(x: number, y: number, r: number, c: string, w = 0.18, delay = 0) { this.rings.push({ x, y, r, c, t: -delay, w }); }
+  /** a ball goes into the sea: ripples, a crown of droplets thrown up, and foam */
+  splash(x: number, y: number, r: number) {
+    for (let i = 0; i < 3; i++) this.ring(x, y, r * (1 + i * 0.35), i ? '#9fd4f2' : '#e9f8ff', 0.3 - i * 0.07, i * 0.18);
+    if (this.parts.length > 260) return;
+    const n = Math.min(26, 10 + r / 6);
+    for (let i = 0; i < n; i++) { const a = i / n * 6.283 + Math.random() * 0.3, s = (120 + r * 2.2) * (0.6 + Math.random() * 0.6);
+      this.parts.push({ x: x + Math.cos(a) * r * 0.7, y: y + Math.sin(a) * r * 0.7, vx: Math.cos(a) * s, vy: Math.sin(a) * s - (180 + r * 3), r: 3 + r * 0.07 * Math.random() + 2, c: i % 3 ? '#cdeeff' : '#ffffff', t: 0, life: 0.75 + Math.random() * 0.4, g: 900 + r * 6 }); }
+    this.puff(x, y, 8, 80, r * 0.25, 'rgba(240,250,255,.9)');
+  }
   text(x: number, y: number, s: string, c = '#fff') { if (this.texts.length < 20) this.texts.push({ x, y, s, c, t: 0 }); }
 
   /** repaint the floe texture: snow depth upsampled 2x (fixed bilinear weights), then cut into three crisp tones */
@@ -118,6 +130,13 @@ export class Renderer {
     return P;
   }
   private outline(world: World) { const ice = world.ice, sink = world.sink; this.coast = this.trace(k => ice[k] === 1 && !(sink[k] > 0)); }
+  private branchMap = new WeakMap<object, number[]>();
+  /** short side cracks for a crack line: x, y, dx, dy per branch (render-only, so Math.random is fine) */
+  private branches(k: { pts: number[] }) {
+    let b = this.branchMap.get(k); if (b) return b; b = [];
+    const p = k.pts; for (let q = 2; q < p.length - 2; q += 2) { if (Math.random() > 0.35) continue; const a = Math.atan2(p[q + 1] - p[q - 1], p[q] - p[q - 2]) + (Math.random() < 0.5 ? 1 : -1) * (0.6 + Math.random() * 0.6), l = 30 + Math.random() * 60; b.push(p[q], p[q + 1], Math.cos(a) * l, Math.sin(a) * l); }
+    this.branchMap.set(k, b); return b;
+  }
   private chunkPath(ch: { cells: number[] }) {
     let p = this.chunkPaths.get(ch); if (p) return p;
     const set = new Set(ch.cells); let i0 = N, j0 = N, i1 = 0, j1 = 0;
@@ -170,10 +189,20 @@ export class Renderer {
     if (world.cracks.length) {
       g.lineJoin = 'miter'; g.lineCap = 'butt';
       for (const k of world.cracks) {
-        const p = k.pts, open = k.t <= 0, urgent = k.t < 1.2, flash = urgent && Math.sin(t * 22) > 0;
-        g.beginPath(); g.moveTo(p[0], p[1]); for (let q = 2; q < p.length; q += 2) g.lineTo(p[q], p[q + 1]);
-        if (!open) { g.strokeStyle = flash ? '#ffffff' : 'rgba(255,255,255,.7)'; g.lineWidth = Math.max(14, 5 / z); g.stroke(); }
-        g.strokeStyle = open ? '#0f3b5c' : flash ? '#e8413c' : '#1d4f7a'; g.lineWidth = open ? 30 : Math.max(6, 2.2 / z) * (urgent ? 1.4 : 1); g.stroke();
+        const p = k.pts, open = k.t <= 0, urgent = k.t < 1.2, flash = urgent && Math.sin(t * 22) > 0, grow = 1 + 1.6 * (1 - Math.max(0, k.t) / 2.6);
+        const line = () => { g.beginPath(); g.moveTo(p[0], p[1]); for (let q = 2; q < p.length; q += 2) g.lineTo(p[q], p[q + 1]); };
+        const core = open ? 30 : Math.max(6, 2.2 / z) * grow;
+        if (!open) {
+          // hairline branches split off the main crack and lengthen as it gets ready to go
+          const br = this.branches(k), f = Math.min(1, (1 - k.t / 2.6) * 1.6);
+          g.strokeStyle = 'rgba(29,79,122,.75)'; g.lineWidth = Math.max(2.5, 1 / z); g.beginPath();
+          for (let q = 0; q < br.length; q += 4) { g.moveTo(br[q], br[q + 1]); g.lineTo(br[q] + br[q + 2] * f, br[q + 1] + br[q + 3] * f); }
+          g.stroke();
+          line(); g.strokeStyle = flash ? '#ffffff' : 'rgba(255,255,255,.75)'; g.lineWidth = core + Math.max(8, 3 / z); g.stroke(); // bright broken edge
+        }
+        g.translate(0, open ? 0 : core * 0.35); line(); g.strokeStyle = open ? '#0f3b5c' : 'rgba(10,40,70,.5)'; g.lineWidth = core; g.stroke(); g.translate(0, open ? 0 : -core * 0.35); // depth
+        if (!open) { line(); g.strokeStyle = flash ? '#e8413c' : '#1d4f7a'; g.lineWidth = core * 0.7; g.stroke(); }
+        else { line(); g.strokeStyle = 'rgba(207,239,255,.5)'; g.lineWidth = 34; g.setLineDash([10, 26]); g.stroke(); g.setLineDash([]); line(); g.strokeStyle = '#0f3b5c'; g.lineWidth = 28; g.stroke(); } // foam on the open water
       }
     }
     g.restore();
@@ -187,7 +216,7 @@ export class Renderer {
 
     // ---- effects
     for (let i = this.rings.length - 1; i >= 0; i--) {
-      const s = this.rings[i]; s.t += dt / 0.6; if (s.t >= 1) { this.rings.splice(i, 1); continue; }
+      const s = this.rings[i]; s.t += dt / 0.6; if (s.t >= 1) { this.rings.splice(i, 1); continue; } if (s.t < 0) continue;
       g.globalAlpha = (1 - s.t) * 0.8; g.strokeStyle = s.c; g.lineWidth = s.r * s.w * (1 - s.t); g.beginPath(); g.arc(s.x, s.y, s.r * (1 + s.t * 1.4), 0, 7); g.stroke(); g.globalAlpha = 1;
     }
     for (let i = this.parts.length - 1; i >= 0; i--) {
@@ -250,15 +279,28 @@ export class Renderer {
     if (danger && px > 6) { g.strokeStyle = 'rgba(255,90,78,.85)'; g.lineWidth = 2.6 / z; g.beginPath(); g.arc(b.x, b.y, R + 5 / z, 0, 7); g.stroke(); }
     g.globalAlpha = b.falling > 0 ? fall : 1;
     g.drawImage(this.ball, b.x - R, b.y - R, R * 2, R * 2);
-    if (px > 5) { // speckles of grit and ice that roll round
-      const m = roll.m;
-      g.fillStyle = 'rgba(120,150,185,.55)';
-      for (let i = 0; i < SPECK.length; i++) {
-        const [a, bb, c] = SPECK[i], X = m[0] * a + m[1] * bb + m[2] * c, Y = m[3] * a + m[4] * bb + m[5] * c, Z = m[6] * a + m[7] * bb + m[8] * c;
-        if (Z < 0.15) continue;
-        g.beginPath(); g.ellipse(b.x + X * R * 0.9, b.y + Y * R * 0.9, R * 0.07 * Z + 0.5, R * 0.07 + 0.5, Math.atan2(Y, X), 0, 7); g.fill();
+    if (px > 5) { // the surface rolls: a packed seam, white clumps, grit and the odd twig
+      const m = roll.m, X = (v: [number, number, number] | number[]) => m[0] * v[0] + m[1] * v[1] + m[2] * v[2], Y = (v: [number, number, number] | number[]) => m[3] * v[0] + m[4] * v[1] + m[5] * v[2], Z = (v: [number, number, number] | number[]) => m[6] * v[0] + m[7] * v[1] + m[8] * v[2];
+      if (px > 9) { // seam: only the half facing us
+        g.strokeStyle = 'rgba(150,185,215,.55)'; g.lineWidth = Math.max(1, R * 0.07); g.lineCap = 'round'; g.beginPath(); let pen = false;
+        for (let i = 0; i <= SEAM.length; i++) { const v = SEAM[i % SEAM.length], z3 = Z(v); if (z3 < 0.05) { pen = false; continue; } const x = b.x + X(v) * R * 0.93, y = b.y + Y(v) * R * 0.93; if (pen) g.lineTo(x, y); else { g.moveTo(x, y); pen = true; } }
+        g.stroke();
       }
+      for (const v of SPECK) {
+        const z3 = Z(v); if (z3 < 0.12) continue;
+        const x = X(v), y = Y(v), cx = b.x + x * R * 0.85, cy = b.y + y * R * 0.85, rot = Math.atan2(y, x), fade = Math.min(1, z3 * 2.2);
+        g.globalAlpha = fade * (b.falling > 0 ? fall : 1);
+        if (v[3] === 1) { // clump: a white lump with a blue shadow underneath
+          g.fillStyle = 'rgba(140,175,210,.6)'; g.beginPath(); g.ellipse(cx + R * 0.025, cy + R * 0.04, R * 0.13 * z3 + 0.6, R * 0.13 + 0.6, rot, 0, 7); g.fill();
+          g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(cx, cy, R * 0.12 * z3 + 0.5, R * 0.12 + 0.5, rot, 0, 7); g.fill();
+        } else if (v[3] === 2 && px > 12) { // twig
+          g.strokeStyle = '#7a5434'; g.lineWidth = Math.max(1, R * 0.035); const tx = Math.cos(rot + 1.2) * R * 0.14, ty = Math.sin(rot + 1.2) * R * 0.14 * z3;
+          g.beginPath(); g.moveTo(cx - tx, cy - ty); g.lineTo(cx + tx, cy + ty); g.stroke();
+        } else { g.fillStyle = 'rgba(95,125,160,.6)'; g.beginPath(); g.ellipse(cx, cy, R * 0.05 * z3 + 0.5, R * 0.05 + 0.5, rot, 0, 7); g.fill(); }
+      }
+      g.globalAlpha = b.falling > 0 ? fall : 1;
     }
+    if (b.falling > 0) { g.fillStyle = `rgba(15,59,92,${0.7 * (1 - fall)})`; g.beginPath(); g.arc(b.x, b.y, R, 0, 7); g.fill(); } // going under
     // face: coal eyes and a carrot nose that look where it's heading
     if (px > 9) {
       const fx = b.dx, fy = b.dy, ex = b.x + fx * R * 0.25, ey = b.y + fy * R * 0.25 - R * 0.12, scared = me && b !== me && me.m >= b.m * 1.15;

@@ -88,7 +88,7 @@ describe('Snowball world', () => {
     const w = new World(easy, 4, endless, FLOES[1]);
     expect(w.solid(W / 2, W / 2)).toBe(true); expect(w.solid(W / 2 + 1200, W / 2) || w.solid(W / 2 - 1200, W / 2)).toBe(true);
     const ring = (r: number) => { let n = 0; for (let a = 0; a < 360; a++) if (w.solid(W / 2 + Math.cos(a * Math.PI / 180) * r, W / 2 + Math.sin(a * Math.PI / 180) * r)) n++; return n; };
-    expect(ring(560)).toBeGreaterThan(5); expect(ring(560)).toBeLessThan(60);
-    run(w, 200); expect(ring(560)).toBeLessThan(80);
+    expect(ring(560)).toBeGreaterThan(5); expect(ring(560)).toBeLessThan(110);
+    run(w, 200); expect(ring(560)).toBeLessThan(120);
   });
 });

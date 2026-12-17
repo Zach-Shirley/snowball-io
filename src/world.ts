@@ -88,7 +88,7 @@ export class World {
       if (d < R0 * this.wobble(a, 0) && this.shapeAt(d, a)) { this.base[k] = 1; this.ice[k] = 1; this.snow[k] = 0.55 + 0.45 * Math.max(0, Math.sin(x * 0.004 + this.ph[0]) * Math.cos(y * 0.0037 + this.ph[1])) + this.rnd() * 0.1; }
     }
     this.crackT = 8 + this.rnd() * 4;
-    const n = map.id === 'lagoon' ? Math.round(level.bots * 0.7) : level.bots; // two coasts: fewer snowballs fit
+    const n = map.id === 'lagoon' ? Math.round(level.bots * (level.id === 'hard' ? 0.6 : 0.7)) : level.bots; // two coasts: fewer snowballs fit
     for (let i = 0; i < n; i++) { const k = Math.pow(this.rnd(), 2); this.addBot(level.seed[0] + (level.seed[1] - level.seed[0]) * k); }
     this.count(); this.board = this.ranked();
   }
@@ -97,15 +97,15 @@ export class World {
   private home(b: Ball): [number, number] {
     const c = W / 2, dx = b.x - c, dy = b.y - c, d = Math.hypot(dx, dy) || 1, R = this.reach();
     if (this.map.id !== 'lagoon' || d < 560) return [Math.atan2(-dy, -dx), d / R];
-    const mid = (800 + Math.max(820, R)) / 2, a = Math.atan2(dy, dx);
-    return [d < mid ? a : a + Math.PI, Math.abs(d - mid) / (R - 760 + 1) * 1.5];
+    const mid = (730 + Math.max(760, R)) / 2, a = Math.atan2(dy, dx);
+    return [d < mid ? a : a + Math.PI, Math.abs(d - mid) / (Math.max(70, R - 690)) * 1.5];
   }
   /** the map's own shape, on top of the round coast */
   private shapeAt(d: number, a: number) {
     if (this.map.id !== 'lagoon') return true;
     if (d < 360 * (1 + 0.08 * Math.sin(5 * a + this.ph[1]))) return true; // the island
-    if (d > 760 * (1 + 0.07 * Math.sin(4 * a + this.ph[2]))) return true; // the ring
-    for (let q = 0; q < 3; q++) { let da = Math.abs(a - (this.ph[0] + q * 2.0944)) % 6.2832; if (da > 3.1416) da = 6.2832 - da; if (da * d < 95) return true; } // bridges
+    if (d > 690 * (1 + 0.07 * Math.sin(4 * a + this.ph[2]))) return true; // the ring
+    for (let q = 0; q < 3; q++) { let da = Math.abs(a - (this.ph[0] + q * 2.0944)) % 6.2832; if (da > 3.1416) da = 6.2832 - da; if (da * d < 120) return true; } // bridges
     return false;
   }
   rnd() { // mulberry32
@@ -133,8 +133,8 @@ export class World {
   spot(): [number, number] {
     let best: [number, number] = [W / 2, W / 2], bs = -1e9;
     const R = this.reach();
-    for (let i = 0; i < 30; i++) {
-      const a = this.rnd() * 6.283, d = Math.sqrt(this.rnd()) * R * 0.75, x = W / 2 + Math.cos(a) * d, y = W / 2 + Math.sin(a) * d;
+    for (let i = 0; i < 48; i++) {
+      const a = this.rnd() * 6.283, d = Math.sqrt(this.rnd()) * R * (this.map.id === 'lagoon' ? 0.92 : 0.75), x = W / 2 + Math.cos(a) * d, y = W / 2 + Math.sin(a) * d;
       if (!this.solid(x, y)) continue;
       { const k = this.cellAt(x, y); if (this.sink[k] > 0 || this.crack[k] > 0) continue; }
       let s = Math.min(this.edgeGap(x, y, 400), 400);

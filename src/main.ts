@@ -263,7 +263,7 @@ function events() {
       if (e.b !== me && near(e.b.x, e.b.y)) R.puff(e.b.x - e.b.dx * radiusOf(e.b.m), e.b.y - e.b.dy * radiusOf(e.b.m), 5, 120, 7);
     } else if (e.type === 'fall') {
       const b = e.b, r = radiusOf(b.m);
-      if (near(b.x, b.y)) { R.ring(b.x, b.y, r * 1.3, '#cfefff', 0.5); R.puff(b.x, b.y, 14, 220, 8, '#bfe6ff', 260); sfx.splash(b === me ? 1 : clamp(r / 80, 0.2, 0.6)); }
+      if (near(b.x, b.y)) { R.splash(b.x, b.y, r); sfx.splash(b === me ? 1 : clamp(r / 80, 0.2, 0.6)); }
       if (e.by === me && me) {
         sfx.ko(); hold = 0.06; R.text(b.x, b.y - r, `+${Math.round(b.m * 0.3)}`, '#ffd23f'); R.shake = 6; navigator.vibrate?.(25);
         earn('push'); if (b.m > me.m) earn('giant'); if (b === prevTop) earn('topple'); if (kos() >= 10) earn('ten');
