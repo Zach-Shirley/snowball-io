@@ -29,6 +29,9 @@ let world = new World(level, seed(), mode), me: Ball | null = null;
 let state: 'menu' | 'play' | 'dying' | 'over' | 'paused' = 'menu';
 let deadAt = 0, focus = { x: W / 2, y: W / 2, r: 60 }, milestone = 0, lastTick = 0, killer = '', hold = 0, topped = 9, timeUp = false, why = '';
 let koTimes: number[] = [], chased = -1, runBadges: string[] = [], bestRank = 99;
+// Timed rounds let you roll back in after a fall; these carry over between lives
+let bank = { kos: 0, rams: 0, peak: 0, falls: 0, born: 0 }, backAt = 0;
+const kos = () => bank.kos + (me?.kos ?? 0), rams = () => bank.rams + (me?.rams ?? 0), peak = () => Math.max(bank.peak, me?.peak ?? 0);
 const touch = matchMedia('(pointer: coarse)').matches; if (touch) document.body.classList.add('touch');
 const fmt = (n: number) => Math.floor(n).toLocaleString('en-US');
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -79,7 +82,7 @@ function start() {
   initAudio(); setSound(sound);
   world = new World(level, seed(), mode); R.reset(); toastEnd = 0;
   me = world.addPlayer('You', color, hatIndex(hat));
-  milestone = 0; lastTick = 0; killer = ''; why = ''; hold = 0; topped = 9; shown = 0; state = 'play'; pointer.on = false; timeUp = false; runBadges = []; koTimes = []; chased = -1; bestRank = 99; stickEnd();
+  bank = { kos: 0, rams: 0, peak: 0, falls: 0, born: world.time }; backAt = 0; milestone = 0; lastTick = 0; killer = ''; why = ''; hold = 0; topped = 9; shown = 0; state = 'play'; pointer.on = false; timeUp = false; runBadges = []; koTimes = []; chased = -1; bestRank = 99; stickEnd();
   R.frame(me.x, me.y, radiusOf(me.m));
   games++; store.set('games', games);
   show(null); $('hud').hidden = false; $('banner').classList.remove('show'); setTense(false); setPlaying(true); boardT = 0;
@@ -92,17 +95,24 @@ function start() {
 }
 function over() {
   state = 'over'; if (!me) return;
-  const size = Math.floor(me.peak), key = bestKey(), old = best[key] ?? 0, rec = size > old;
+  const size = Math.floor(peak()), key = bestKey(), old = best[key] ?? 0, rec = size > old;
   if (rec) { best = { ...best, [key]: size }; store.set('best', best); }
   const place = world.board.indexOf(me) + 1;
-  $('why').textContent = timeUp && me.alive ? (place === 1 ? 'Time! You’re the biggest snowball' : `Time! You finished #${place}`) : why || 'Game over';
+  $('why').textContent = timeUp && !place ? 'Time! You were in the sea at the bell' : timeUp && me.alive ? (place === 1 ? 'Time! You’re the biggest snowball' : `Time! You finished #${place}`) : why || 'Game over';
   $('o-size').textContent = fmt(size); $('o-rank').textContent = timeUp && place ? '#' + place : bestRank < 99 ? '#' + bestRank : '-';
-  $('o-kos').textContent = '' + me.kos; $('o-rams').textContent = '' + me.rams;
-  $('o-time').textContent = clock(world.time - me.born);
+  $('o-kos').textContent = '' + kos(); $('o-rams').textContent = '' + rams();
+  $('o-time').textContent = clock(world.time - bank.born);
   $('o-best').textContent = rec ? (old ? `New best on ${mode.name} · ${level.name}! It was ${fmt(old)}.` : `Your first score on ${mode.name} · ${level.name}!`) : `Best on ${mode.name} · ${level.name}: ${fmt(old)}`;
   $('o-new').innerHTML = runBadges.map(id => { const s = BADGES.find(q => q.id === id)!; return `<li><i>${s.icon}</i>${s.name}</li>`; }).join('');
   $('o-new').hidden = !runBadges.length;
   $('hud').hidden = true; show('over'); setPlaying(false); if (rec && old) sfx.star();
+}
+/** Timed: back onto the ice as a fresh snowball, with your KOs and best size kept */
+function rollBack() {
+  if (!me) return;
+  bank = { kos: kos(), rams: rams(), peak: peak(), falls: bank.falls + 1, born: bank.born };
+  me = world.addPlayer('You', color, hatIndex(hat)); backAt = 0; state = 'play'; shown = 0; topped = 9; chased = -1;
+  R.frame(me.x, me.y, radiusOf(me.m)); toast('Back on the ice! Your knock-offs still count', 2200);
 }
 function toMenu() { state = 'menu'; me = null; setPlaying(false); $('hud').hidden = true; show('menu'); fresh(); }
 function pause() { if (state !== 'play') return; state = 'paused'; setPlaying(false); stickEnd(); keys.clear(); show('paused'); }
@@ -187,7 +197,7 @@ function hud(dt: number) {
   if (!me) return;
   const n = Math.floor(me.m), el = $('size');
   if (n > shown && shown && state === 'play' && n % 5 === 0) { el.classList.remove('up'); void el.offsetWidth; el.classList.add('up'); } shown = n;
-  el.textContent = fmt(me.m); $('kos').textContent = '' + me.kos;
+  el.textContent = fmt(me.m); $('kos').textContent = '' + kos();
   const ready = me.ramCd <= 0 && me.m >= RAM_MIN;
   $('ram').classList.toggle('off', !ready); $('ramfill').style.height = (me.ramCd / RAM_CD * 100).toFixed(0) + '%';
   boardT -= dt; if (boardT > 0) return; boardT = 0.25;
@@ -212,7 +222,7 @@ const near = (x: number, y: number) => Math.abs(x - R.cam.x) < R.w / R.cam.z && 
 function events() {
   for (const e of world.events) {
     if (e.type === 'timeup') {
-      if (state === 'play' && me) { timeUp = true; const p = world.board.indexOf(me) + 1; banner('Time!', p === 1 ? 'You’re the biggest!' : `You finished #${p}`); sfx.bellEnd(); state = 'dying'; deadAt = performance.now(); setPlaying(false); stickEnd();
+      if ((state === 'play' || (state === 'dying' && backAt)) && me) { backAt = 0; timeUp = true; const p = world.board.indexOf(me) + 1; banner('Time!', !p ? 'You were in the sea at the bell' : p === 1 ? 'You’re the biggest!' : `You finished #${p}`); sfx.bellEnd(); state = 'dying'; deadAt = performance.now(); setPlaying(false); stickEnd();
         if (me.alive && me.falling <= 0) { earn('bell'); if (p === 1) { earn('first'); if (level.id === 'hard') earn('hardcrown'); } } }
     } else if (e.type === 'hit') {
       const mine = e.a === me || e.b === me;
@@ -225,13 +235,14 @@ function events() {
       if (near(b.x, b.y)) { R.ring(b.x, b.y, r * 1.3, '#cfefff', 0.5); R.puff(b.x, b.y, 14, 220, 8, '#bfe6ff', 260); sfx.splash(b === me ? 1 : clamp(r / 80, 0.2, 0.6)); }
       if (e.by === me && me) {
         sfx.ko(); hold = 0.06; R.text(b.x, b.y - r, `+${Math.round(b.m * 0.3)}`, '#ffd23f'); R.shake = 6; navigator.vibrate?.(25);
-        earn('push'); if (b.m > me.m) earn('giant'); if (me.kos >= 10) earn('ten');
+        earn('push'); if (b.m > me.m) earn('giant'); if (kos() >= 10) earn('ten');
         koTimes.push(world.time); koTimes = koTimes.filter(t => world.time - t <= 10); if (koTimes.length >= 3) earn('triple');
         toast(`You knocked ${b.name} into the sea!`, 1800);
       }
       if (b === me) {
         killer = e.by?.name ?? ''; why = e.by ? `${e.by.name} knocked you into the sea` : chased >= 0 && world.time - chased < 6 ? 'The ice broke under you' : 'You rolled off the edge';
-        state = 'dying'; deadAt = performance.now(); focus = { x: b.x, y: b.y, r }; sfx.die(); R.shake = 12; setPlaying(false); stickEnd(); navigator.vibrate?.(80);
+        state = 'dying'; deadAt = performance.now(); focus = { x: b.x, y: b.y, r }; sfx.die(); R.shake = 12; stickEnd(); navigator.vibrate?.(80);
+        if (mode.round && world.left > 15) { backAt = deadAt + 3000; banner('Splash!', `${why}. Back in 3…`); } else { backAt = 0; setPlaying(false); }
       }
     } else if (e.type === 'warn') {
       if (me && state === 'play') {
@@ -268,7 +279,8 @@ function frame(now: number) {
     if (tick && tick !== lastTick) sfx.tick(); lastTick = tick;
     setTense(!!mode.round && world.left < 40);
   }
-  if (state === 'dying' && now - deadAt > (timeUp ? 2000 : 1300)) over();
+  if (state === 'dying' && backAt && !timeUp) { if (now >= backAt) rollBack(); }
+  else if (state === 'dying' && now - deadAt > (timeUp ? 2000 : 1300)) over();
   R.draw(world, me?.alive ? me : null, focus, state === 'paused' ? 0 : dt);
   if (!$('hud').hidden) hud(dt);
 }

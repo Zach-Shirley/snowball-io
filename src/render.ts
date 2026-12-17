@@ -28,7 +28,7 @@ export class Renderer {
   cam = { x: W / 2, y: W / 2, z: 0.4 }; shake = 0; punch = 0;
   private ice = canvas(N, N); private ig = this.ice.getContext('2d')!; private img: ImageData;
   // the coastline is a vector outline traced with marching squares, rebuilt only when it changes
-  private coast = new Path2D(); private shape = 0;
+  private coast = new Path2D(); private shape = 0; private field = new Float32Array(N * N);
   private ball = ballSprite();
   private parts: Part[] = []; private rings: Ring[] = []; private texts: Text[] = []; private rolls = new Map<number, Roll>();
   private flakes: [number, number, number, number][] = [];
@@ -72,24 +72,32 @@ export class Renderer {
     }
     this.ig.putImageData(this.img, 0, 0);
   }
-  /** trace the ice as polygons between cell centres (marching squares), so the coast is smooth at any zoom */
+  /** trace the ice as polygons between cell centres (marching squares on a softened field), so the coast is smooth at any zoom */
   private outline(world: World) {
-    const P = new Path2D(), ice = world.ice, c = CELL, h = c / 2;
-    const at = (i: number, j: number) => i >= 0 && j >= 0 && i < N && j < N && ice[j * N + i] === 1;
+    const P = new Path2D(), ice = world.ice, c = CELL, v = this.field;
+    // soften: each cell's value is a weighted average of its 3x3 neighbourhood, so diagonal coasts come out as slopes, not stairs
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      let s = 0, n = 0;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = i + a, y = j + b, w = a || b ? (a && b ? 0.5 : 1) : 2; n += w; if (x >= 0 && y >= 0 && x < N && y < N && ice[y * N + x]) s += w; }
+      v[j * N + i] = ice[j * N + i] ? 0.5 + 0.5 * s / n : 0.49 * s / n;
+    }
+    const at = (i: number, j: number) => i >= 0 && j >= 0 && i < N && j < N ? v[j * N + i] : 0;
+    const cut = (p: number, q: number) => (0.5 - p) / (q - p); // where the 0.5 line crosses an edge
     for (let j = -1; j < N; j++) {
       let run = -1;
       for (let i = -1; i <= N; i++) {
-        const tl = at(i, j), tr = at(i + 1, j), br = at(i + 1, j + 1), bl = at(i, j + 1);
+        const A = at(i, j), B = at(i + 1, j), C = at(i + 1, j + 1), D = at(i, j + 1);
+        const tl = A >= 0.5, tr = B >= 0.5, br = C >= 0.5, bl = D >= 0.5;
         const x = (i + 0.5) * c, y = (j + 0.5) * c;
         if (tl && tr && br && bl) { if (run < 0) run = i; continue; }
         if (run >= 0) { P.rect((run + 0.5) * c - 0.5, y - 0.5, (i - run) * c + 1, c + 1); run = -1; }
         if (!(tl || tr || br || bl)) continue;
-        // walk the square clockwise: corners that are ice, and edge midpoints where it changes
+        // walk the square clockwise: corners that are ice, and the crossing points on edges where it changes
         const pts: number[] = [];
-        if (tl) pts.push(x, y); if (tl !== tr) pts.push(x + h, y);
-        if (tr) pts.push(x + c, y); if (tr !== br) pts.push(x + c, y + h);
-        if (br) pts.push(x + c, y + c); if (br !== bl) pts.push(x + h, y + c);
-        if (bl) pts.push(x, y + c); if (bl !== tl) pts.push(x, y + h);
+        if (tl) pts.push(x, y); if (tl !== tr) pts.push(x + c * cut(A, B), y);
+        if (tr) pts.push(x + c, y); if (tr !== br) pts.push(x + c, y + c * cut(B, C));
+        if (br) pts.push(x + c, y + c); if (br !== bl) pts.push(x + c * (1 - cut(C, D)), y + c);
+        if (bl) pts.push(x, y + c); if (bl !== tl) pts.push(x, y + c * (1 - cut(D, A)));
         P.moveTo(pts[0], pts[1]); for (let q = 2; q < pts.length; q += 2) P.lineTo(pts[q], pts[q + 1]); P.closePath();
       }
     }

@@ -9,7 +9,7 @@ Roll a snowball across a melting ice floe. Pick up fresh snow to grow, ram small
 - **Ram** to charge forward. Knock a snowball into the sea and some of its snow sticks to you.
 - **The floe melts** in from the edge, pushing the fight toward the middle.
 - **The twist: heavy snowballs crack the ice.** Cracks chase the heaviest snowballs near the edge. A crack flashes for a couple of seconds, then opens, and the far side breaks off and sinks. Roll inward, or hop it at speed.
-- **Modes:** Timed (3 minutes, biggest at the bell wins) and Endless (the floe shrinks to a core and refreezes).
+- **Modes:** Timed (3 minutes; fall in and you roll back on; biggest at the bell wins) and Endless (one life; the floe shrinks to a core and refreezes).
 - **Difficulty:** Easy (20 bots), Normal (30), Hard (40).
 - **Badges** unlock hats. Your scarf colour is yours to pick.
 

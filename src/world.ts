@@ -15,19 +15,20 @@ export const COLORS = ['#e8413c', '#f39a2c', '#f5cd2e', '#45b36b', '#1fb0c9', '#
 export const radiusOf = (m: number) => 5.2 * Math.sqrt(m);
 export const topSpeed = (m: number) => 370 * Math.pow(m / START, -0.2);
 const GRIP = 3.2;      // how quickly you reach your own top speed: low, it's ice
-const SLIDE = 2.3;     // how quickly knock-back fades
+const SLIDE = 3.3;     // how quickly knock-back fades
+const KICK = 780;     // the most knock-back a collision can leave you with
 const BOUNCE = 1.0;   // collisions shove harder than plain physics, so pushes read
 
 export interface Level { id: string; name: string; blurb: string; bots: number; skill: [number, number]; seed: [number, number] }
 export const LEVELS: Level[] = [
   { id: 'easy', name: 'Easy', blurb: '20 dozy snowballs. They wander near the edge and rarely ram.', bots: 20, skill: [0, 0.3], seed: [12, 70] },
   { id: 'normal', name: 'Normal', blurb: '30 snowballs that line up shoves, ram, and keep off thin ice.', bots: 30, skill: [0.3, 0.62], seed: [12, 110] },
-  { id: 'hard', name: 'Hard', blurb: '40 sharp snowballs. They herd you toward the water and read the cracks.', bots: 40, skill: [0.58, 0.92], seed: [14, 150] },
+  { id: 'hard', name: 'Hard', blurb: '40 sharp snowballs. They herd you toward the water and read the cracks.', bots: 40, skill: [0.5, 0.86], seed: [12, 130] },
 ];
 export interface Mode { id: string; name: string; blurb: string; round: number }
 export const MODES: Mode[] = [
-  { id: 'timed', name: 'Timed', blurb: 'Three minutes. The floe melts in toward a showdown. Biggest at the bell wins.', round: ROUND },
-  { id: 'endless', name: 'Endless', blurb: 'No clock. The floe shrinks to a core and refreezes, and the ice keeps cracking.', round: 0 },
+  { id: 'timed', name: 'Timed', blurb: 'Three minutes. Fall in and you roll back on, small again. The floe melts in toward a showdown; biggest at the bell wins.', round: ROUND },
+  { id: 'endless', name: 'Endless', blurb: 'One life, no clock. The floe shrinks to a core and refreezes, and the ice keeps cracking.', round: 0 },
 ];
 
 export interface Ball {
@@ -135,7 +136,7 @@ export class World {
 
   ram(b: Ball): boolean {
     if (!b.alive || b.falling > 0 || b.ramCd > 0 || b.m < RAM_MIN) return false;
-    const k = 430 * Math.pow(b.m / START, -0.1);
+    const k = 400 * Math.pow(b.m / START, -0.1);
     b.ix += b.dx * k; b.iy += b.dy * k; b.ramCd = RAM_CD; b.rams++;
     const shed = b.m * 0.025; b.m -= shed; this.dust(b.x - b.dx * radiusOf(b.m), b.y - b.dy * radiusOf(b.m), shed * 0.6);
     this.events.push({ type: 'ram', b });
@@ -215,6 +216,7 @@ export class World {
         if (a.safe > 0 || b.safe > 0) { const j2 = vn * 0.5; a.ix -= nx * j2 * wa; a.iy -= ny * j2 * wa; b.ix += nx * j2 * wb; b.iy += ny * j2 * wb; continue; }
         const J = BOUNCE * 1.6 * vn / (1 / a.m + 1 / b.m);
         a.ix -= nx * J / a.m; a.iy -= ny * J / a.m; b.ix += nx * J / b.m; b.iy += ny * J / b.m;
+        for (const q of [a, b]) { const s = Math.hypot(q.ix, q.iy); if (s > KICK) { q.ix *= KICK / s; q.iy *= KICK / s; } } // even a giant can't launch you across the floe
         a.lastHit = b.id; a.lastHitT = this.time; b.lastHit = a.id; b.lastHitT = this.time;
         if (vn > 160) { // hard knocks chip snow off both
           for (const q of [a, b]) { const loss = Math.min(q.m * 0.03, vn * 0.004 * (q === a ? wa : wb) * 2); if (q.m - loss > START) { q.m -= loss; this.dust(q.x, q.y, loss * 0.5); } }
