@@ -36,7 +36,7 @@ export const MODES: Mode[] = [
 export interface Floe { id: string; name: string; blurb: string }
 export const FLOES: Floe[] = [
   { id: 'floe', name: 'Floe', blurb: 'One big round floe.' },
-  { id: 'lagoon', name: 'Lagoon', blurb: 'A ring of ice round open water, with an island in the middle joined by three narrow bridges.' },
+  { id: 'lagoon', name: 'Lagoon', blurb: 'A ring of ice round open water, with an island in the middle joined by three narrow bridges. Fewer snowballs, two coasts.' },
 ];
 
 export interface Ball {
@@ -88,7 +88,7 @@ export class World {
       if (d < R0 * this.wobble(a, 0) && this.shapeAt(d, a)) { this.base[k] = 1; this.ice[k] = 1; this.snow[k] = 0.55 + 0.45 * Math.max(0, Math.sin(x * 0.004 + this.ph[0]) * Math.cos(y * 0.0037 + this.ph[1])) + this.rnd() * 0.1; }
     }
     this.crackT = 8 + this.rnd() * 4;
-    const n = level.bots;
+    const n = map.id === 'lagoon' ? Math.round(level.bots * 0.7) : level.bots; // two coasts: fewer snowballs fit
     for (let i = 0; i < n; i++) { const k = Math.pow(this.rnd(), 2); this.addBot(level.seed[0] + (level.seed[1] - level.seed[0]) * k); }
     this.count(); this.board = this.ranked();
   }

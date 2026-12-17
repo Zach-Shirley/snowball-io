@@ -105,3 +105,6 @@ h2 { margin: 0 0 12px; font-size: 27px; font-weight: 900; }
 @media (prefers-reduced-motion: reduce) { .warnbar.show, .panel, #size.up { animation: none; } }
 
 .btn.daily { min-height: 54px; background: #e3f3fd; line-height: 1.15; } .btn.daily small { display: block; font-size: 11.5px; font-weight: 700; color: var(--dim); }
+.hats { -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); padding-right: 30px; }
+/* on short screens Play stays in reach while the menu scrolls */
+#menu #play { position: sticky; bottom: 0; z-index: 1; }

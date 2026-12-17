@@ -17,10 +17,12 @@ let level: Level = LEVELS.find(l => l.id === store.get('level', 'normal')) ?? LE
 let mode: Mode = MODES.find(m => m.id === store.get('mode', 'timed')) ?? MODES[0];
 let color = clamp(Number(store.get('color', 4)) | 0, 0, COLORS.length - 1);
 let sound: SoundMode = (['all', 'effects', 'off'] as const).find(s => s === store.get('sound', 'all')) ?? 'all';
-let best = store.get<Record<string, number>>('best', {}); if (!best || typeof best !== 'object') best = {};
+// keep only well-formed entries, so a damaged save can't grant anything
+const clean = (v: unknown) => { const o: Record<string, number> = {}; if (v && typeof v === 'object' && !Array.isArray(v)) for (const [k, x] of Object.entries(v)) if (typeof x === 'number' && isFinite(x) && x > 0) o[k] = x; return o; };
+let best = clean(store.get('best', {}));
 let games = Number(store.get('games', 0)) || 0;
 let ramsAll = Number(store.get('rams', 0)) || 0; // lifetime rams, for a badge
-let badges = store.get<Record<string, number>>('badges', {}); if (!badges || typeof badges !== 'object') badges = {};
+let badges = clean(store.get('badges', {}));
 let hat = String(store.get('hat', 'none'));
 const owned = (id: string) => { const u = unlockOf(id); return id === 'none' || (!!u && !!badges[u.id]); };
 if (!HATS.some(h => h.id === hat) || !owned(hat)) hat = 'none';
@@ -125,7 +127,7 @@ function over() {
   if (rec) { best = { ...best, [key]: size }; store.set('best', best); }
   const place = world.board.indexOf(me) + 1;
   $('why').textContent = timeUp && !place ? 'Time! You were in the sea at the bell' : timeUp && me.alive ? (place === 1 ? 'Time! You’re the biggest snowball' : `Time! You finished #${place}`) : why || 'Game over';
-  $('o-size').textContent = fmt(size); $('o-rank').textContent = timeUp && place ? '#' + place : bestRank < 99 ? '#' + bestRank : '-';
+  $('o-size').textContent = fmt(size); $('o-rank').textContent = timeUp && place ? '#' + place : bestRank < 99 ? '#' + bestRank : '-'; $('o-rank-l').textContent = timeUp && place ? 'final rank' : 'best rank';
   $('o-kos').textContent = '' + kos(); $('o-rams').textContent = '' + rams();
   $('o-time').textContent = clock(world.time - bank.born);
   $('o-best').textContent = rec ? (old ? `New best on ${label()}! It was ${fmt(old)}.` : `Your first score on ${label()}!`) : `Best on ${label()}: ${fmt(old)}`;
@@ -141,10 +143,12 @@ function rollBack() {
   R.frame(me.x, me.y, radiusOf(me.m)); toast('Back on the ice! Your knock-offs still count', 2200);
 }
 function toMenu() { endDaily(); state = 'menu'; me = null; setPlaying(false); $('hud').hidden = true; show('menu'); fresh(); }
-function pause() { if (state !== 'play') return; state = 'paused'; setPlaying(false); stickEnd(); keys.clear(); show('paused'); }
-function resume() { if (state !== 'paused') return; state = 'play'; initAudio(); setPlaying(true); show(null); last = performance.now(); (document.activeElement as HTMLElement | null)?.blur(); }
+// you can also pause during the Timed roll-back countdown; it waits for you
+let pausedFrom: 'play' | 'dying' = 'play', backLeft = 0;
+function pause() { if (state !== 'play' && !(state === 'dying' && backAt && !timeUp)) return; pausedFrom = state; if (state === 'dying') backLeft = Math.max(0, backAt - performance.now()); state = 'paused'; setPlaying(false); stickEnd(); keys.clear(); show('paused'); }
+function resume() { if (state !== 'paused') return; state = pausedFrom; if (state === 'dying') { backAt = performance.now() + Math.max(backLeft, 800); show(null); setPlaying(true); last = performance.now(); return; } initAudio(); setPlaying(true); show(null); last = performance.now(); (document.activeElement as HTMLElement | null)?.blur(); }
 $('play').onclick = () => { endDaily(); start(); }; $('daily').onclick = startDaily; $('again').onclick = () => start(); $('to-menu').onclick = toMenu; $('pause').onclick = pause; $('resume').onclick = resume;
-$('quit').onclick = () => { if (state === 'paused' && me) { why = 'You stepped off the ice'; me.alive = false; world.balls = world.balls.filter(b => b !== me); over(); } };
+$('quit').onclick = () => { if (state === 'paused' && me) { if (pausedFrom !== 'dying') why = 'You stepped off the ice'; backAt = 0; me.alive = false; world.balls = world.balls.filter(b => b !== me); over(); } };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); suspend(document.hidden); });
 
 // ---------- badges ----------
@@ -191,9 +195,10 @@ addEventListener('keydown', e => {
     if (e.code === 'KeyP' || e.code === 'Escape') { pause(); return; }
     if (e.code === 'KeyM' && !e.repeat) $('mute').click();
     if (/^(Arrow|Key[WASD]$)/.test(e.code)) { keys.add(e.code); pointer.on = false; }
+  } else if (state === 'dying') { if (e.code === 'KeyP' || e.code === 'Escape') pause();
   } else if (state === 'paused') { if (e.code === 'KeyP' || e.code === 'Escape') resume(); }
   else if (e.code === 'Escape' && (!$('how').hidden || !$('book').hidden)) $('book-close').click();
-  else if ((e.code === 'Enter' || e.code === 'Space') && !e.repeat && !onButton && $('how').hidden && $('book').hidden && state !== 'dying') { e.preventDefault(); start(); }
+  else if ((e.code === 'Enter' || e.code === 'Space') && !e.repeat && !onButton && $('how').hidden && $('book').hidden) { e.preventDefault(); start(); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
 
