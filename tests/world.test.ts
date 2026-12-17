@@ -82,6 +82,6 @@ describe('Snowball world', () => {
   });
   it('in Endless, bots leave a newcomer alone at first', () => {
     const e = new World(LEVELS[2], 3, endless).addPlayer('You', 0), t = new World(LEVELS[2], 3, timed).addPlayer('You', 0);
-    expect(e.grace).toBeGreaterThan(30); expect(t.grace).toBe(0);
+    expect(e.grace).toBe(25); expect(t.grace).toBe(0); expect(new World(LEVELS[1], 3, endless).addPlayer('You', 0).grace).toBe(40);
   });
 });
