@@ -1,4 +1,4 @@
-import { World, W, N, CELL, COLORS, radiusOf, type Ball } from './world';
+import { World, W, N, CELL, SINK, COLORS, radiusOf, type Ball } from './world';
 import { HATS } from './meta';
 
 const clamp = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v;
@@ -11,6 +11,10 @@ interface Roll { m: number[] } // each ball's spin, as a 3x3 rotation
 const SPECK: [number, number, number][] = [];
 for (let i = 0; i < 9; i++) { const z = 1 - 2 * (i + 0.5) / 9, r = Math.sqrt(1 - z * z), a = i * 2.39996; SPECK.push([Math.cos(a) * r, Math.sin(a) * r, z]); }
 
+const T = N * 2; // the snow texture is twice the grid, with crisp tone bands
+// a fixed sparkle per texel, so fresh snow glitters a little and the bands get a natural edge
+const GRAIN = new Float32Array(T * T); { let h = 7; for (let i = 0; i < T * T; i++) { h = (h * 1103515245 + 12345) >>> 0; GRAIN[i] = ((h >>> 16) & 1023) / 1023 - 0.5; } }
+const band = (s: number, at: number) => { const x = (s - at) / 0.05 + 0.5; return x <= 0 ? 0 : x >= 1 ? 1 : x; };
 const canvas = (w: number, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
 function ballSprite() {
@@ -26,7 +30,7 @@ function ballSprite() {
 export class Renderer {
   ctx: CanvasRenderingContext2D; w = 0; h = 0; dpr = 1;
   cam = { x: W / 2, y: W / 2, z: 0.4 }; shake = 0; punch = 0;
-  private ice = canvas(N, N); private ig = this.ice.getContext('2d')!; private img: ImageData;
+  private ice = canvas(T, T); private ig = this.ice.getContext('2d')!; private img: ImageData; private chunkPaths = new WeakMap<object, Path2D>(); private pad = new Float32Array((N + 2) * (N + 2));
   // the coastline is a vector outline traced with marching squares, rebuilt only when it changes
   private coast = new Path2D(); private shape = 0; private field = new Float32Array(N * N);
   private ball = ballSprite();
@@ -37,7 +41,7 @@ export class Renderer {
 
   constructor(public canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
-    this.img = this.ig.createImageData(N, N);
+    this.img = this.ig.createImageData(T, T);
     for (let i = 0; i < 46; i++) this.flakes.push([Math.random(), Math.random(), 0.6 + Math.random() * 1.8, Math.random() * 6]);
     this.resize(); addEventListener('resize', () => this.resize());
   }
@@ -57,42 +61,52 @@ export class Renderer {
   ring(x: number, y: number, r: number, c: string, w = 0.18) { this.rings.push({ x, y, r, c, t: 0, w }); }
   text(x: number, y: number, s: string, c = '#fff') { if (this.texts.length < 20) this.texts.push({ x, y, s, c, t: 0 }); }
 
-  /** repaint the floe texture: one pixel per grid cell, smoothed when drawn */
+  /** repaint the floe texture: snow depth upsampled 2x (fixed bilinear weights), then cut into three crisp tones */
   private paintIce(world: World, t: number) {
-    const d = this.img.data, blink = Math.sin(t * 18) > 0;
-    for (let k = 0; k < N * N; k++) {
-      const p = k * 4;
-      if (!world.ice[k]) { d[p + 3] = 0; continue; }
-      const s = Math.min(1, world.snow[k]), sinking = world.sink[k] > 0;
-      // bare ice is a clear blue; snow on top is near white
-      let r = 150 + 103 * s, g = 196 + 59 * s, b = 230 + 25 * s;
-      if (world.crack[k] > 0) { const q = blink && world.crack[k] < 1.2 ? 0.7 : 0.85; r *= q; g *= q; b *= q + 0.08; }
-      if (sinking) { const q = 0.55 + 0.45 * (world.sink[k] / 1.1); r *= q; g *= q; b *= q; }
-      d[p] = r; d[p + 1] = g; d[p + 2] = b; d[p + 3] = sinking ? 170 + 85 * (world.sink[k] / 1.1) : 255;
+    const d = this.img.data, blink = Math.sin(t * 18) > 0, ice = world.ice, snow = world.snow, P = N + 2, S = this.pad;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = j * N + i; S[(j + 1) * P + i + 1] = ice[k] ? Math.min(1, snow[k]) : 0.25; }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = j * N + i;
+      if (!ice[k]) { for (let b = 0; b < 2; b++) { const p = ((2 * j + b) * T + 2 * i) * 4; d[p + 3] = 0; d[p + 7] = 0; } continue; }
+      const c = (j + 1) * P + i + 1, m = S[c] * 0.5625;
+      const cr = world.crack[k], sk = world.sink[k];
+      let q = 1, qb = 1;
+      if (cr > 0) { q = blink && cr < 1.2 ? 0.75 : 0.88; qb = q + 0.06; }
+      if (sk > 0) { const z = 0.82 + 0.18 * (sk / 1.1); q *= z; qb *= z; }
+      for (let b = 0; b < 2; b++) {
+        const dy = b ? P : -P;
+        for (let a = 0; a < 2; a++) {
+          const dx = a ? 1 : -1, u = 2 * i + a, v = 2 * j + b, gi = v * T + u, gr = GRAIN[gi];
+          const s = m + (S[c + dx] + S[c + dy]) * 0.1875 + S[c + dx + dy] * 0.0625 + gr * 0.07;
+          const ta = band(s, 0.28), tb = band(s, 0.62), p = gi * 4;
+          let r = 152 + 56 * ta + 46 * tb, g = 199 + 32 * ta + 23 * tb, bl = 232 + 14 * ta + 9 * tb;
+          if (tb > 0.5 && gr > 0.47) r = g = bl = 255; // glints
+          d[p] = r * q; d[p + 1] = g * q; d[p + 2] = bl * qb; d[p + 3] = 255;
+        }
+      }
     }
     this.ig.putImageData(this.img, 0, 0);
   }
-  /** trace the ice as polygons between cell centres (marching squares on a softened field), so the coast is smooth at any zoom */
-  private outline(world: World) {
-    const P = new Path2D(), ice = world.ice, c = CELL, v = this.field;
-    // soften: each cell's value is a weighted average of its 3x3 neighbourhood, so diagonal coasts come out as slopes, not stairs
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  /** trace a set of cells as polygons between cell centres (marching squares on a softened field), so edges are smooth at any zoom */
+  private trace(on: (k: number) => boolean, i0 = 0, j0 = 0, i1 = N - 1, j1 = N - 1) {
+    const P = new Path2D(), c = CELL, v = this.field;
+    const lo = (q: number) => Math.max(0, q), hiI = (q: number) => Math.min(N - 1, q);
+    for (let j = lo(j0 - 1); j <= hiI(j1 + 1); j++) for (let i = lo(i0 - 1); i <= hiI(i1 + 1); i++) {
       let s = 0, n = 0;
-      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = i + a, y = j + b, w = a || b ? (a && b ? 0.5 : 1) : 2; n += w; if (x >= 0 && y >= 0 && x < N && y < N && ice[y * N + x]) s += w; }
-      v[j * N + i] = ice[j * N + i] ? 0.5 + 0.5 * s / n : 0.49 * s / n;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = i + a, y = j + b, w = a || b ? (a && b ? 0.5 : 1) : 2; n += w; if (x >= 0 && y >= 0 && x < N && y < N && on(y * N + x)) s += w; }
+      v[j * N + i] = on(j * N + i) ? 0.5 + 0.5 * s / n : 0.49 * s / n;
     }
-    const at = (i: number, j: number) => i >= 0 && j >= 0 && i < N && j < N ? v[j * N + i] : 0;
+    const at = (i: number, j: number) => i >= i0 - 1 && j >= j0 - 1 && i <= i1 + 1 && j <= j1 + 1 && i >= 0 && j >= 0 && i < N && j < N ? v[j * N + i] : 0;
     const cut = (p: number, q: number) => (0.5 - p) / (q - p); // where the 0.5 line crosses an edge
-    for (let j = -1; j < N; j++) {
+    for (let j = j0 - 1; j <= j1; j++) {
       let run = -1;
-      for (let i = -1; i <= N; i++) {
+      for (let i = i0 - 1; i <= i1 + 1; i++) {
         const A = at(i, j), B = at(i + 1, j), C = at(i + 1, j + 1), D = at(i, j + 1);
         const tl = A >= 0.5, tr = B >= 0.5, br = C >= 0.5, bl = D >= 0.5;
         const x = (i + 0.5) * c, y = (j + 0.5) * c;
         if (tl && tr && br && bl) { if (run < 0) run = i; continue; }
         if (run >= 0) { P.rect((run + 0.5) * c - 0.5, y - 0.5, (i - run) * c + 1, c + 1); run = -1; }
         if (!(tl || tr || br || bl)) continue;
-        // walk the square clockwise: corners that are ice, and the crossing points on edges where it changes
         const pts: number[] = [];
         if (tl) pts.push(x, y); if (tl !== tr) pts.push(x + c * cut(A, B), y);
         if (tr) pts.push(x + c, y); if (tr !== br) pts.push(x + c, y + c * cut(B, C));
@@ -101,7 +115,14 @@ export class Renderer {
         P.moveTo(pts[0], pts[1]); for (let q = 2; q < pts.length; q += 2) P.lineTo(pts[q], pts[q + 1]); P.closePath();
       }
     }
-    this.coast = P;
+    return P;
+  }
+  private outline(world: World) { const ice = world.ice, sink = world.sink; this.coast = this.trace(k => ice[k] === 1 && !(sink[k] > 0)); }
+  private chunkPath(ch: { cells: number[] }) {
+    let p = this.chunkPaths.get(ch); if (p) return p;
+    const set = new Set(ch.cells); let i0 = N, j0 = N, i1 = 0, j1 = 0;
+    for (const k of ch.cells) { const i = k % N, j = (k / N) | 0; if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; }
+    p = this.trace(k => set.has(k), i0, j0, i1, j1); this.chunkPaths.set(ch, p); return p;
   }
 
   draw(world: World, me: Ball | null, focus: { x: number; y: number; r: number }, dt: number) {
@@ -131,6 +152,18 @@ export class Renderer {
     if (this.iceT <= 0) { this.paintIce(world, t); world.dirty = false; this.iceT = 0.12; }
     g.setTransform(z * this.dpr, 0, 0, z * this.dpr, L * this.dpr, T * this.dpr);
     g.imageSmoothingEnabled = true;
+    const hw = w / 2 / z, hh = h / 2 / z, x0 = cam.x - hw, x1 = cam.x + hw, y0 = cam.y - hh, y1 = cam.y + hh;
+    const on = (x: number, y: number, r: number) => x + r > x0 && x - r < x1 && y + r > y0 && y - r < y1;
+    for (const ch of world.chunks) { // broken-off pieces drift away, tip up and go under
+      const P = this.chunkPath(ch), q = 1 - ch.t / SINK, gone = SINK - ch.t, tilt = q * q;
+      const ang = Math.atan2(ch.dy, ch.dx);
+      g.save(); g.translate(ch.x + ch.dx * gone, ch.y + ch.dy * gone); g.rotate(ang); g.scale(1 - 0.35 * tilt, 1); g.rotate(-ang + 0.12 * tilt); g.translate(-ch.x, -ch.y);
+      g.globalAlpha = 1 - 0.6 * tilt;
+      g.translate(0, 16 - 10 * tilt); g.fillStyle = '#2f5d88'; g.fill(P); g.translate(0, -16 + 10 * tilt);
+      g.clip(P); g.drawImage(this.ice, 0, 0, W, W); g.fillStyle = `rgba(15,59,92,${0.4 * tilt})`; g.fill(P);
+      g.restore();
+      if (q < 0.5 && on(ch.x, ch.y, 400)) { g.strokeStyle = `rgba(207,239,255,${0.5 - q})`; g.lineWidth = 6; g.beginPath(); g.ellipse(ch.x + ch.dx * gone, ch.y + ch.dy * gone, 120 + q * 400, 80 + q * 260, ang, 0, 7); g.stroke(); }
+    }
     g.translate(0, 16); g.fillStyle = '#2f5d88'; g.fill(this.coast); g.translate(0, -16);
     g.save(); g.clip(this.coast); g.drawImage(this.ice, 0, 0, W, W);
     // cracks: a dark jagged line that flashes as it is about to open
@@ -145,8 +178,6 @@ export class Renderer {
     }
     g.restore();
 
-    const hw = w / 2 / z, hh = h / 2 / z, x0 = cam.x - hw, x1 = cam.x + hw, y0 = cam.y - hh, y1 = cam.y + hh;
-    const on = (x: number, y: number, r: number) => x + r > x0 && x - r < x1 && y + r > y0 && y - r < y1;
 
     // ---- snowballs, small first so big ones sit on top
     const list = world.balls.filter(b => b.alive && on(b.x, b.y, radiusOf(b.m) + 60)).sort((a, b) => a.m - b.m);
@@ -264,6 +295,8 @@ export class Renderer {
     else if (k === 'viking') { g.fillStyle = '#9aa6b5'; g.beginPath(); g.arc(x, y + R * 0.15, R * 0.48, Math.PI, 0); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#f4ead2'; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(x + s * R * 0.4, y); g.quadraticCurveTo(x + s * R * 0.85, y - R * 0.1, x + s * R * 0.78, y - R * 0.55); g.quadraticCurveTo(x + s * R * 0.62, y - R * 0.2, x + s * R * 0.35, y - R * 0.2); g.fill(); g.stroke(); } }
     else if (k === 'icecrown') { g.fillStyle = '#bfe8ff'; g.beginPath(); g.moveTo(x - R * 0.5, y + R * 0.15); for (let i = 0; i <= 6; i++) g.lineTo(x - R * 0.5 + i * R / 6, y + (i % 2 ? -R * 0.55 : -R * 0.1)); g.lineTo(x + R * 0.5, y + R * 0.15); g.closePath(); g.fill(); g.stroke(); g.fillStyle = 'rgba(255,255,255,' + (0.5 + 0.5 * Math.sin(t * 4)) + ')'; g.beginPath(); g.arc(x, y - R * 0.12, R * 0.08, 0, 7); g.fill(); }
     else if (k === 'santa') { g.fillStyle = '#d8312b'; g.beginPath(); g.moveTo(x - R * 0.5, y + R * 0.15); g.quadraticCurveTo(x - R * 0.1, y - R * 0.9, x + R * 0.6, y - R * 0.35); g.lineTo(x + R * 0.5, y + R * 0.15); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.fillRect(x - R * 0.55, y + R * 0.05, R * 1.1, R * 0.16); g.beginPath(); g.arc(x + R * 0.62, y - R * 0.33, R * 0.13, 0, 7); g.fill(); }
+    else if (k === 'bucket') { g.fillStyle = '#9aa8b8'; g.beginPath(); g.moveTo(x - R * 0.42, y + R * 0.18); g.lineTo(x - R * 0.3, y - R * 0.42); g.lineTo(x + R * 0.3, y - R * 0.42); g.lineTo(x + R * 0.42, y + R * 0.18); g.closePath(); g.fill(); g.stroke(); g.strokeStyle = '#6d7a8a'; g.beginPath(); g.moveTo(x - R * 0.36, y - R * 0.12); g.lineTo(x + R * 0.36, y - R * 0.12); g.stroke(); g.strokeStyle = '#123049'; g.beginPath(); g.arc(x, y - R * 0.3, R * 0.45, Math.PI * 1.15, Math.PI * 1.85); g.stroke(); }
+    else if (k === 'chef') { g.fillStyle = '#ffffff'; g.fillRect(x - R * 0.36, y - R * 0.1, R * 0.72, R * 0.3); g.strokeRect(x - R * 0.36, y - R * 0.1, R * 0.72, R * 0.3); g.beginPath(); for (const [ox, oy, rr] of [[-0.25, -0.3, 0.24], [0.25, -0.3, 0.24], [0, -0.48, 0.28]]) { g.moveTo(x + ox * R + rr * R, y + oy * R); g.arc(x + ox * R, y + oy * R, rr * R, 0, 7); } g.fill(); g.stroke(); g.fillRect(x - R * 0.34, y - R * 0.32, R * 0.68, R * 0.24); g.fillStyle = c; g.fillRect(x - R * 0.36, y + R * 0.02, R * 0.72, R * 0.07); }
     else if (k === 'propeller') { g.fillStyle = c; g.beginPath(); g.arc(x, y + R * 0.15, R * 0.42, Math.PI, 0); g.closePath(); g.fill(); g.stroke(); const a = t * 14; g.strokeStyle = '#ffd23f'; g.lineWidth = R * 0.08; g.beginPath(); g.moveTo(x - Math.cos(a) * R * 0.45, y - R * 0.32); g.lineTo(x + Math.cos(a) * R * 0.45, y - R * 0.32); g.stroke(); }
   }
 

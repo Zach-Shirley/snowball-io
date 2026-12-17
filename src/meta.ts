@@ -12,6 +12,8 @@ export const HATS: Hat[] = [
   { id: 'santa', name: 'Red cap' },
   { id: 'propeller', name: 'Propeller' },
   { id: 'icecrown', name: 'Ice crown' },
+  { id: 'bucket', name: 'Tin pail' },
+  { id: 'chef', name: 'Chef’s hat' },
 ];
 
 export interface Badge { id: string; name: string; desc: string; hat?: string; icon: string }
@@ -28,6 +30,12 @@ export const BADGES: Badge[] = [
   { id: 'endless', name: 'Long winter', desc: 'Last 5 minutes in Endless.', hat: 'propeller', icon: '⏳' },
   { id: 'hardcrown', name: 'Ice royalty', desc: 'Be the biggest on Hard.', hat: 'icecrown', icon: '👑' },
   { id: 's1500', name: 'Glacier', desc: 'Grow to size 1,500.', icon: '🧊' },
+  { id: 'topple', name: 'Toppled', desc: 'Knock the biggest snowball into the sea.', hat: 'bucket', icon: '🪣' },
+  { id: 'comeback', name: 'Comeback', desc: 'In Timed, fall in and still finish in the top 3.', hat: 'chef', icon: '🔁' },
+  { id: 'clean', name: 'Sure-footed', desc: 'Finish a Timed round on Normal or Hard without falling in.', icon: '🥾' },
+  { id: 'reign', name: 'Long reign', desc: 'Stay the biggest for 60 seconds in a row.', icon: '🏰' },
+  { id: 'deep', name: 'Deep winter', desc: 'Last 10 minutes in Endless.', icon: '🌌' },
+  { id: 'ram100', name: 'Battering ram', desc: 'Ram 100 times (over all your games).', icon: '🐏' },
 ];
 export const hatIndex = (id: string) => Math.max(0, HATS.findIndex(h => h.id === id));
 /** which badge unlocks a hat (undefined for Bare) */

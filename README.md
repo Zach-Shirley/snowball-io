@@ -8,10 +8,10 @@ Roll a snowball across a melting ice floe. Pick up fresh snow to grow, ram small
 - **Weight matters.** Bigger snowballs are slower but much harder to shove. A red ring marks anyone heavier than you.
 - **Ram** to charge forward. Knock a snowball into the sea and some of its snow sticks to you.
 - **The floe melts** in from the edge, pushing the fight toward the middle.
-- **The twist: heavy snowballs crack the ice.** Cracks chase the heaviest snowballs near the edge. A crack flashes for a couple of seconds, then opens, and the far side breaks off and sinks. Roll inward, or hop it at speed.
-- **Modes:** Timed (3 minutes; fall in and you roll back on; biggest at the bell wins) and Endless (one life; the floe shrinks to a core and refreezes).
+- **The twist: heavy snowballs crack the ice.** Cracks chase the heaviest snowballs near the edge. A crack flashes for a couple of seconds, then opens, and the far side breaks off, drifts out to sea and tips under, taking anyone still on it. Roll inward, or hop it at speed.
+- **Modes:** Timed (3 minutes; fall in and you roll back on; biggest at the bell wins) and Endless (one life; for your first 40 seconds (25 on Hard) the bots leave you alone; the floe shrinks to a core and refreezes).
 - **Difficulty:** Easy (20 bots), Normal (30), Hard (40).
-- **Badges** unlock hats. Your scarf colour is yours to pick.
+- **18 badges**, 11 of which unlock hats. Your scarf colour is yours to pick.
 
 Controls: mouse or WASD to roll, click or Space to ram, P to pause, M to mute. On a phone, drag anywhere to roll and tap RAM (or tap with a second finger).
 

@@ -19,6 +19,7 @@ let color = clamp(Number(store.get('color', 4)) | 0, 0, COLORS.length - 1);
 let sound: SoundMode = (['all', 'effects', 'off'] as const).find(s => s === store.get('sound', 'all')) ?? 'all';
 let best = store.get<Record<string, number>>('best', {}); if (!best || typeof best !== 'object') best = {};
 let games = Number(store.get('games', 0)) || 0;
+let ramsAll = Number(store.get('rams', 0)) || 0; // lifetime rams, for a badge
 let badges = store.get<Record<string, number>>('badges', {}); if (!badges || typeof badges !== 'object') badges = {};
 let hat = String(store.get('hat', 'none'));
 const owned = (id: string) => { const u = unlockOf(id); return id === 'none' || (!!u && !!badges[u.id]); };
@@ -27,7 +28,7 @@ const bestKey = (m = mode, l = level) => `${m.id}:${l.id}`;
 
 let world = new World(level, seed(), mode), me: Ball | null = null;
 let state: 'menu' | 'play' | 'dying' | 'over' | 'paused' = 'menu';
-let brokeNear = -9, deadAt = 0, focus = { x: W / 2, y: W / 2, r: 60 }, milestone = 0, lastTick = 0, killer = '', hold = 0, topped = 9, timeUp = false, why = '';
+let topSince = -1, prevTop: Ball | null = null, brokeNear = -9, deadAt = 0, focus = { x: W / 2, y: W / 2, r: 60 }, milestone = 0, lastTick = 0, killer = '', hold = 0, topped = 9, timeUp = false, why = '';
 let koTimes: number[] = [], chased = -1, runBadges: string[] = [], bestRank = 99;
 // Timed rounds let you roll back in after a fall; these carry over between lives
 let bank = { kos: 0, rams: 0, peak: 0, falls: 0, born: 0 }, backAt = 0;
@@ -86,9 +87,11 @@ function start() {
   R.frame(me.x, me.y, radiusOf(me.m));
   games++; store.set('games', games);
   show(null); $('hud').hidden = false; $('banner').classList.remove('show'); setTense(false); setPlaying(true); boardT = 0;
+  topSince = -1; prevTop = null;
+  if (!mode.round) setTimeout(() => { if (state === 'play') toast(`Newcomer: the bots leave you alone for ${Math.round(me?.grace ?? 40)} s. Grow fast!`, 3400); }, 900);
   tips = games > 4 ? [] : [
-    [0.4, touch ? 'Drag anywhere to roll' : 'Roll with the mouse (or WASD)'],
-    [4, 'Roll over white snow to grow'],
+    [mode.round ? 0.4 : 4.6, touch ? 'Drag anywhere to roll' : 'Roll with the mouse (or WASD)'],
+    [mode.round ? 4 : 9, 'Roll over white snow to grow'],
     [10, touch ? 'RAM to charge. Shove smaller snowballs into the sea!' : 'Click or Space to RAM. Shove smaller snowballs into the sea!'],
     [18, 'Red ring = heavier than you. Keep away from the edge near those'],
   ];
@@ -135,7 +138,7 @@ const pointer = { x: 0, y: 0, on: false }, keys = new Set<string>();
 let stickId = -1, sx = 0, sy = 0, kx = 0, ky = 0;
 const stick = $('stick'), knob = $('knob'), scene = $('scene');
 function stickEnd() { stickId = -1; kx = ky = 0; stick.hidden = true; }
-function doRam() { if (state === 'play' && me) { aim(); if (world.ram(me)) { sfx.ram(); navigator.vibrate?.(15); R.puff(me.x - me.dx * radiusOf(me.m), me.y - me.dy * radiusOf(me.m), 8, 160, 9); } } }
+function doRam() { if (state === 'play' && me) { aim(); if (world.ram(me)) { ramsAll++; store.set('rams', ramsAll); if (ramsAll >= 100) earn('ram100'); sfx.ram(); navigator.vibrate?.(15); R.puff(me.x - me.dx * radiusOf(me.m), me.y - me.dy * radiusOf(me.m), 8, 160, 9); } } }
 scene.addEventListener('pointerdown', e => {
   if (state !== 'play') return; e.preventDefault(); initAudio();
   if (e.pointerType === 'mouse') { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true; if (e.button === 0) doRam(); return; }
@@ -223,7 +226,7 @@ function events() {
   for (const e of world.events) {
     if (e.type === 'timeup') {
       if ((state === 'play' || (state === 'dying' && backAt)) && me) { backAt = 0; timeUp = true; const p = world.board.indexOf(me) + 1; banner('Time!', !p ? 'You were in the sea at the bell' : p === 1 ? 'You’re the biggest!' : `You finished #${p}`); sfx.bellEnd(); state = 'dying'; deadAt = performance.now(); setPlaying(false); stickEnd();
-        if (me.alive && me.falling <= 0) { earn('bell'); if (p === 1) { earn('first'); if (level.id === 'hard') earn('hardcrown'); } } }
+        if (me.alive && me.falling <= 0) { earn('bell'); if (p === 1) { earn('first'); if (level.id === 'hard') earn('hardcrown'); } if (p && p <= 3 && bank.falls > 0) earn('comeback'); if (!bank.falls && level.id !== 'easy') earn('clean'); } }
     } else if (e.type === 'hit') {
       const mine = e.a === me || e.b === me;
       if (e.force > 120 && (mine || near(e.x, e.y))) { const v = clamp(e.force / 500, 0.2, 1); if (mine || e.force > 220) sfx.thump(mine ? v : v * 0.4); R.puff(e.x, e.y, mine ? 7 : 4, 90 + e.force * 0.3, 6 + Math.sqrt(Math.max(e.a.m, e.b.m)) * 0.4); }
@@ -235,7 +238,7 @@ function events() {
       if (near(b.x, b.y)) { R.ring(b.x, b.y, r * 1.3, '#cfefff', 0.5); R.puff(b.x, b.y, 14, 220, 8, '#bfe6ff', 260); sfx.splash(b === me ? 1 : clamp(r / 80, 0.2, 0.6)); }
       if (e.by === me && me) {
         sfx.ko(); hold = 0.06; R.text(b.x, b.y - r, `+${Math.round(b.m * 0.3)}`, '#ffd23f'); R.shake = 6; navigator.vibrate?.(25);
-        earn('push'); if (b.m > me.m) earn('giant'); if (kos() >= 10) earn('ten');
+        earn('push'); if (b.m > me.m) earn('giant'); if (b === prevTop) earn('topple'); if (kos() >= 10) earn('ten');
         koTimes.push(world.time); koTimes = koTimes.filter(t => world.time - t <= 10); if (koTimes.length >= 3) earn('triple');
         toast(`You knocked ${b.name} into the sea!`, 1800);
       }
@@ -265,7 +268,7 @@ function frame(now: number) {
     hold = Math.max(0, hold - dt);
     acc += dt * (state === 'dying' ? 0.4 : hold > 0 ? 0.2 : 1);
     if (state === 'play') aim();
-    for (let n = 0; acc >= 1 / 60 && n < 5; n++) { acc -= 1 / 60; world.step(1 / 60); events(); }
+    for (let n = 0; acc >= 1 / 60 && n < 5; n++) { acc -= 1 / 60; prevTop = world.board[0] ?? null; world.step(1 / 60); events(); }
     if (acc > 0.1) acc = 0;
   }
   if (me?.alive && me.falling <= 0) focus = { x: me.x, y: me.y, r: radiusOf(me.m) };
@@ -274,6 +277,8 @@ function frame(now: number) {
     while (MARKS[milestone] && me.m >= MARKS[milestone]) { if (MARKS[milestone] >= 100) { toast(`Size ${fmt(MARKS[milestone])}!`, 1800); sfx.star(); } milestone++; }
     if (me.m >= 200) earn('s200'); if (me.m >= 600) earn('s600'); if (me.m >= 1500) earn('s1500');
     if (!mode.round && world.time - me.born >= 300) earn('endless');
+    if (!mode.round && world.time - me.born >= 600) earn('deep');
+    if (world.board[0] === me) { if (topSince < 0) topSince = world.time; else if (world.time - topSince >= 60) earn('reign'); } else topSince = -1;
     if (chased >= 0 && world.time - chased > 4.5) { if (me.alive && me.falling <= 0) earn('crackjump'); chased = -1; }
     const sp = Math.hypot(me.vx, me.vy); crunchT -= dt; if (sp > 60 && crunchT <= 0) { crunchT = 0.13; sfx.crunch(clamp(sp / 400, 0.3, 1)); }
     const tick = mode.round && world.left <= 10 ? Math.ceil(world.left) : 0;

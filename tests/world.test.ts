@@ -74,4 +74,14 @@ describe('Snowball world', () => {
   it('the player starts safe', () => {
     const w = new World(LEVELS[2], 2), me = w.addPlayer('You', 0); expect(me.safe).toBeGreaterThan(2); expect(w.edgeGap(me.x, me.y, 300)).toBeGreaterThan(100); expect(CELL).toBeGreaterThan(0);
   });
+  it('a broken-off chunk drifts out to sea and carries whoever is on it', () => {
+    const w = bare(), b = w.add({ x: W / 2 + 1250, y: W / 2, m: 160 }); b.thr = 0; b.safe = 99; w.startCrack(b);
+    run(w, WARN + 0.3); expect(w.chunks.length).toBe(1); const x0 = b.x;
+    run(w, 0.6); expect(b.x).toBeGreaterThan(x0 + 20);
+    run(w, SINK); expect(w.chunks.length).toBe(0);
+  });
+  it('in Endless, bots leave a newcomer alone at first', () => {
+    const e = new World(LEVELS[2], 3, endless).addPlayer('You', 0), t = new World(LEVELS[2], 3, timed).addPlayer('You', 0);
+    expect(e.grace).toBeGreaterThan(30); expect(t.grace).toBe(0);
+  });
 });

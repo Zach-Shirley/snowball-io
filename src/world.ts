@@ -16,6 +16,8 @@ export const radiusOf = (m: number) => 5.2 * Math.sqrt(m);
 export const topSpeed = (m: number) => 370 * Math.pow(m / START, -0.2);
 const GRIP = 3.2;      // how quickly you reach your own top speed: low, it's ice
 const SLIDE = 3.3;     // how quickly knock-back fades
+export const DRIFT = 70; // how fast a broken-off chunk floats away
+export const GRACE = 40; // Endless: bots leave a newcomer alone this long
 const KICK = 780;     // the most knock-back a collision can leave you with
 const BOUNCE = 1.0;   // collisions shove harder than plain physics, so pushes read
 
@@ -28,7 +30,7 @@ export const LEVELS: Level[] = [
 export interface Mode { id: string; name: string; blurb: string; round: number }
 export const MODES: Mode[] = [
   { id: 'timed', name: 'Timed', blurb: 'Three minutes. Fall in and you roll back on, small again. The floe melts in toward a showdown; biggest at the bell wins.', round: ROUND },
-  { id: 'endless', name: 'Endless', blurb: 'One life, no clock. The floe shrinks to a core and refreezes, and the ice keeps cracking.', round: 0 },
+  { id: 'endless', name: 'Endless', blurb: 'One life, no clock. Bots leave you alone at first (40 s, or 25 on Hard). The floe shrinks to a core and refreezes, and the ice keeps cracking.', round: 0 },
 ];
 
 export interface Ball {
@@ -37,6 +39,8 @@ export interface Ball {
   dx: number; dy: number; thr: number; alive: boolean; falling: number; wet: number;
   ramCd: number; safe: number; lastHit: number; lastHitT: number; kos: number; peak: number; born: number; snow: number; rams: number;
   think: number; aimx: number; aimy: number;
+  /** seconds left in which bots won't hunt you (a newcomer in Endless) */
+  grace: number;
 }
 export type Ev =
   | { type: 'hit'; a: Ball; b: Ball; force: number; x: number; y: number }
@@ -61,6 +65,9 @@ export class World {
   shape = 1;
   /** cracks you can see: a jagged line, and seconds until it opens (negative once open, for a moment) */
   cracks: { pts: number[]; t: number }[] = [];
+  /** chunks that broke off: they drift out to sea, tilt and go under; you ride along if you're on one */
+  chunks: { cells: number[]; x: number; y: number; dx: number; dy: number; t: number }[] = [];
+  private driftX = new Float32Array(N * N); private driftY = new Float32Array(N * N);
   private rs: number; private nid = 1; private respawn: number[] = []; private scanT = 0; private crackT: number;
   private ph = [0, 0, 0];
 
@@ -125,11 +132,11 @@ export class World {
     const b: Ball = {
       id: this.nid++, name: 'You', color: 0, hat: 0, bot: false, skill: 0.5, x, y, vx: 0, vy: 0, ix: 0, iy: 0, m: START,
       dx: Math.cos(a), dy: Math.sin(a), thr: 0, alive: true, falling: 0, wet: 0, ramCd: 0, safe: 0, lastHit: 0, lastHitT: -9,
-      kos: 0, peak: START, born: this.time, snow: 0, rams: 0, think: this.rnd() * 0.3, aimx: x, aimy: y, ...p,
+      kos: 0, peak: START, born: this.time, snow: 0, rams: 0, think: this.rnd() * 0.3, aimx: x, aimy: y, grace: 0, ...p,
     };
     b.peak = b.m; this.balls.push(b); return b;
   }
-  addPlayer(name: string, color: number, hat = 0) { const b = this.add({ name: name || 'You', color, hat, safe: 3 }); this.board = this.ranked(); return b; }
+  addPlayer(name: string, color: number, hat = 0) { const b = this.add({ name: name || 'You', color, hat, safe: 3, grace: this.mode.round ? 0 : this.level.id === 'hard' ? GRACE - 15 : GRACE }); this.board = this.ranked(); return b; }
   addBot(m: number) {
     const used = new Set(this.balls.filter(b => b.alive).map(b => b.name)), free = NAMES.filter(n => !used.has(n));
     const [lo, hi] = this.level.skill;
@@ -170,10 +177,11 @@ export class World {
     const s = topSpeed(b.m) * b.thr, k = 1 - Math.exp(-GRIP * dt);
     b.vx += (b.dx * s - b.vx) * k; b.vy += (b.dy * s - b.vy) * k;
     const f = Math.exp(-SLIDE * dt); b.ix *= f; b.iy *= f;
+    { const k = this.cellAt(b.x, b.y); if (k >= 0 && this.sink[k] > 0) { b.x += this.driftX[k] * dt; b.y += this.driftY[k] * dt; } }
     const ox = b.x, oy = b.y;
     b.x += (b.vx + b.ix) * dt; b.y += (b.vy + b.iy) * dt;
     b.x = Math.max(0, Math.min(W, b.x)); b.y = Math.max(0, Math.min(W, b.y));
-    b.ramCd = Math.max(0, b.ramCd - dt); b.safe = Math.max(0, b.safe - dt);
+    b.ramCd = Math.max(0, b.ramCd - dt); b.safe = Math.max(0, b.safe - dt); if (b.grace > 0) b.grace -= dt;
     // roll up snow from the cells under you
     const r = radiusOf(b.m) * 0.72, dist = Math.hypot(b.x - ox, b.y - oy), sweep = Math.min(1, dist / CELL * 1.4);
     if (sweep > 0.002) {
@@ -256,6 +264,8 @@ export class World {
     }
     if (opened) { this.dirty = true; this.cutAdrift(); }
     for (const k of this.cracks) k.t -= dt;
+    for (const c of this.chunks) c.t -= dt;
+    if (this.chunks.length && this.chunks[0].t <= 0) this.chunks = this.chunks.filter(c => c.t > 0);
     if (this.cracks.length && this.cracks[0].t < -0.6) this.cracks.shift();
     this.crackT -= dt;
     if (this.crackT <= 0 && this.time > 18 && this.iceCells > 300) { // a calm first stretch
@@ -324,7 +334,15 @@ export class World {
       if (n > bestN) { bestN = n; bestId = id; }
     }
     let cut = 0, sx = 0, sy = 0;
-    for (let k = 0; k < N * N; k++) if (this.ice[k] && seen[k] && seen[k] !== bestId) { this.sink[k] = SINK; cut++; sx += k % N; sy += (k / N) | 0; }
+    const groups = new Map<number, number[]>();
+    for (let k = 0; k < N * N; k++) if (this.ice[k] && seen[k] && seen[k] !== bestId) { this.sink[k] = SINK; cut++; sx += k % N; sy += (k / N) | 0; let gq = groups.get(seen[k]); if (!gq) groups.set(seen[k], gq = []); gq.push(k); }
+    for (const cells of groups.values()) { // each piece floats straight out from the middle of the floe
+      let x = 0, y = 0; for (const k of cells) { x += (k % N + 0.5) * CELL; y += (((k / N) | 0) + 0.5) * CELL; } x /= cells.length; y /= cells.length;
+      const d = Math.hypot(x - W / 2, y - W / 2) || 1, dx = (x - W / 2) / d * DRIFT, dy = (y - W / 2) / d * DRIFT;
+      for (const k of cells) { this.driftX[k] = dx; this.driftY[k] = dy; }
+      this.chunks.push({ cells, x, y, dx, dy, t: SINK });
+    }
+    if (cut) this.shape++;
     if (cut) this.events.push({ type: 'break', x: (sx / cut + 0.5) * CELL, y: (sy / cut + 0.5) * CELL, cells: cut });
     else this.events.push({ type: 'crack', x: W / 2, y: W / 2 });
   }
@@ -357,7 +375,7 @@ export class World {
       if (o.m > b.m * 1.15) { // keep clear, more so when it's coming at you
         const close = (o.vx * -dx + o.vy * -dy) / d > 60 ? 1.6 : 1, w = close * (1 - gap / (300 + sk * 250)) * (0.6 + sk);
         for (let k = 0; k < 16; k++) sc[k] -= w * Math.max(0, (D16[k][0] * dx + D16[k][1] * dy) / d);
-      } else if (o.m < b.m * 0.95 && o.safe <= 0) {
+      } else if (o.m < b.m * 0.95 && o.m > b.m * 0.2 && o.safe <= 0 && o.grace <= 0) { // giants don't bother hunting crumbs
         const eg = this.edgeGap(o.x, o.y, 500), v = (1 - gap / 550) * (1.4 - eg / 500) * (0.4 + Math.min(1, o.m / b.m));
         if (v > pv) { pv = v; prey = o; }
       }
