@@ -1,0 +1,276 @@
+import './style.css';
+import { World, LEVELS, MODES, COLORS, W, RAM_CD, RAM_MIN, radiusOf, type Ball, type Level, type Mode } from './world';
+import { Renderer } from './render';
+import { HATS, BADGES, hatIndex, unlockOf } from './meta';
+import { initAudio, setSound, setTense, setPlaying, suspend, sfx, type SoundMode } from './audio';
+
+const clamp = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v;
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const store = {
+  get<T>(k: string, d: T): T { try { const v = localStorage.getItem('snowball-io.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k: string, v: unknown) { try { localStorage.setItem('snowball-io.' + k, JSON.stringify(v)); } catch { /* storage blocked */ } },
+};
+const seed = () => (Math.random() * 1e9) | 0;
+const R = new Renderer($<HTMLCanvasElement>('scene'));
+// every saved value is checked, so a save from any version (or a broken one) still loads
+let level: Level = LEVELS.find(l => l.id === store.get('level', 'normal')) ?? LEVELS[1];
+let mode: Mode = MODES.find(m => m.id === store.get('mode', 'timed')) ?? MODES[0];
+let color = clamp(Number(store.get('color', 4)) | 0, 0, COLORS.length - 1);
+let sound: SoundMode = (['all', 'effects', 'off'] as const).find(s => s === store.get('sound', 'all')) ?? 'all';
+let best = store.get<Record<string, number>>('best', {}); if (!best || typeof best !== 'object') best = {};
+let games = Number(store.get('games', 0)) || 0;
+let badges = store.get<Record<string, number>>('badges', {}); if (!badges || typeof badges !== 'object') badges = {};
+let hat = String(store.get('hat', 'none'));
+const owned = (id: string) => { const u = unlockOf(id); return id === 'none' || (!!u && !!badges[u.id]); };
+if (!HATS.some(h => h.id === hat) || !owned(hat)) hat = 'none';
+const bestKey = (m = mode, l = level) => `${m.id}:${l.id}`;
+
+let world = new World(level, seed(), mode), me: Ball | null = null;
+let state: 'menu' | 'play' | 'dying' | 'over' | 'paused' = 'menu';
+let deadAt = 0, focus = { x: W / 2, y: W / 2, r: 60 }, milestone = 0, lastTick = 0, killer = '', hold = 0, topped = 9, timeUp = false, why = '';
+let koTimes: number[] = [], chased = -1, runBadges: string[] = [], bestRank = 99;
+const touch = matchMedia('(pointer: coarse)').matches; if (touch) document.body.classList.add('touch');
+const fmt = (n: number) => Math.floor(n).toLocaleString('en-US');
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// ---------- menu ----------
+function menu() {
+  $('colors').innerHTML = COLORS.map((c, i) => `<button type="button" style="--c:${c}" class="${i === color ? 'on' : ''}" aria-label="Scarf colour ${i + 1}" aria-pressed="${i === color}" data-i="${i}"><i></i></button>`).join('');
+  $('hats').innerHTML = HATS.map((h, i) => { const u = unlockOf(h.id), ok = owned(h.id);
+    return `<button type="button" class="${h.id === hat ? 'on' : ''}${ok ? '' : ' locked'}" data-h="${h.id}" aria-pressed="${h.id === hat}" title="${ok ? h.name : `${h.name}: earn the “${u?.name}” badge`}"><canvas width="64" height="64" data-k="${i}"></canvas>${ok ? '' : '<b aria-hidden="true">🔒</b>'}<span>${h.name}</span></button>`; }).join('');
+  for (const cv of $('hats').querySelectorAll('canvas')) R.swatch(cv as HTMLCanvasElement, color, +(cv as HTMLElement).dataset.k!);
+  R.swatch($<HTMLCanvasElement>('preview'), color, hatIndex(hat));
+  $('modes').innerHTML = MODES.map(m => `<button type="button" class="${m === mode ? 'on' : ''}" aria-pressed="${m === mode}" data-m="${m.id}">${m.name}</button>`).join('');
+  $('levels').innerHTML = LEVELS.map(l => `<button type="button" class="${l === level ? 'on' : ''}" aria-pressed="${l === level}" data-l="${l.id}">${l.name}</button>`).join('');
+  $('blurb').innerHTML = `<b>${mode.name}:</b> ${mode.blurb}<br><b>${level.name}:</b> ${level.blurb}`;
+  const b = best[bestKey()];
+  $('best').textContent = b ? `Your best on ${mode.name} · ${level.name}: ${fmt(b)}` : '';
+  $('badges-btn').textContent = `Badges ${BADGES.filter(s => badges[s.id]).length}/${BADGES.length}`;
+}
+const fresh = () => { world = new World(level, seed(), mode); R.reset(); menu(); };
+$('colors').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (b) { color = +b.dataset.i!; store.set('color', color); menu(); } };
+$('hats').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; const id = b.dataset.h!;
+  if (owned(id)) { hat = id; store.set('hat', hat); menu(); } else { const u = unlockOf(id); $('best').textContent = `${HATS[hatIndex(id)].name}: earn “${u?.name}” (${u?.desc.replace(/\.$/, '')})`; } };
+$('modes').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (b) { mode = MODES.find(m => m.id === b.dataset.m)!; store.set('mode', mode.id); fresh(); } };
+$('levels').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (b) { level = LEVELS.find(l => l.id === b.dataset.l)!; store.set('level', level.id); fresh(); } };
+const ICON = (on: boolean) => `<svg class="ic" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/>${on ? '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'}</svg>`;
+function paintSound() { const s = `Sound: ${{ all: 'All', effects: 'Effects', off: 'Off' }[sound]}`; $('sound-btn').textContent = s; $('p-sound').textContent = s; $('mute').innerHTML = ICON(sound !== 'off'); }
+function chooseSound(m: SoundMode) { sound = m; store.set('sound', m); setSound(m); initAudio(); paintSound(); }
+const cycle = () => chooseSound(sound === 'all' ? 'effects' : sound === 'effects' ? 'off' : 'all');
+$('sound-btn').onclick = cycle; $('p-sound').onclick = cycle;
+$('mute').onclick = () => { chooseSound(sound === 'off' ? 'all' : 'off'); toast(sound === 'off' ? 'Sound off' : 'Sound on', 1200); $('mute').blur(); };
+$('how-btn').onclick = () => show('how');
+$('how-close').onclick = () => show('menu');
+$('badges-btn').onclick = () => { book(); show('book'); };
+$('book-close').onclick = () => show(me && state === 'over' ? 'over' : 'menu');
+$('o-badges').onclick = () => { book(); show('book'); };
+
+function book() {
+  const got = BADGES.filter(s => badges[s.id]).length;
+  $('book-n').textContent = `${got} of ${BADGES.length} earned`;
+  $('book-list').innerHTML = BADGES.map(s => { const on = !!badges[s.id], h = s.hat ? HATS[hatIndex(s.hat)].name : '';
+    return `<li class="${on ? 'got' : ''}"><i>${s.icon}</i><div><b>${s.name}</b><span>${s.desc}</span>${h ? `<em>${on ? 'Unlocked' : 'Unlocks'}: ${h}</em>` : ''}</div></li>`; }).join('');
+}
+
+function show(id: string | null) { for (const o of ['menu', 'how', 'over', 'paused', 'book']) $(o).hidden = o !== id; }
+function start() {
+  if (state === 'play' || state === 'paused') return;
+  (document.activeElement as HTMLElement | null)?.blur();
+  initAudio(); setSound(sound);
+  world = new World(level, seed(), mode); R.reset(); toastEnd = 0;
+  me = world.addPlayer('You', color, hatIndex(hat));
+  milestone = 0; lastTick = 0; killer = ''; why = ''; hold = 0; topped = 9; shown = 0; state = 'play'; pointer.on = false; timeUp = false; runBadges = []; koTimes = []; chased = -1; bestRank = 99; stickEnd();
+  R.frame(me.x, me.y, radiusOf(me.m));
+  games++; store.set('games', games);
+  show(null); $('hud').hidden = false; $('banner').classList.remove('show'); setTense(false); setPlaying(true); boardT = 0;
+  tips = games > 4 ? [] : [
+    [0.4, touch ? 'Drag anywhere to roll' : 'Roll with the mouse (or WASD)'],
+    [4, 'Roll over white snow to grow'],
+    [10, touch ? 'RAM to charge. Shove smaller snowballs into the sea!' : 'Click or Space to RAM. Shove smaller snowballs into the sea!'],
+    [18, 'Red ring = heavier than you. Keep away from the edge near those'],
+  ];
+}
+function over() {
+  state = 'over'; if (!me) return;
+  const size = Math.floor(me.peak), key = bestKey(), old = best[key] ?? 0, rec = size > old;
+  if (rec) { best = { ...best, [key]: size }; store.set('best', best); }
+  const place = world.board.indexOf(me) + 1;
+  $('why').textContent = timeUp && me.alive ? (place === 1 ? 'Time! You’re the biggest snowball' : `Time! You finished #${place}`) : why || 'Game over';
+  $('o-size').textContent = fmt(size); $('o-rank').textContent = timeUp && place ? '#' + place : bestRank < 99 ? '#' + bestRank : '-';
+  $('o-kos').textContent = '' + me.kos; $('o-rams').textContent = '' + me.rams;
+  $('o-time').textContent = clock(world.time - me.born);
+  $('o-best').textContent = rec ? (old ? `New best on ${mode.name} · ${level.name}! It was ${fmt(old)}.` : `Your first score on ${mode.name} · ${level.name}!`) : `Best on ${mode.name} · ${level.name}: ${fmt(old)}`;
+  $('o-new').innerHTML = runBadges.map(id => { const s = BADGES.find(q => q.id === id)!; return `<li><i>${s.icon}</i>${s.name}</li>`; }).join('');
+  $('o-new').hidden = !runBadges.length;
+  $('hud').hidden = true; show('over'); setPlaying(false); if (rec && old) sfx.star();
+}
+function toMenu() { state = 'menu'; me = null; setPlaying(false); $('hud').hidden = true; show('menu'); fresh(); }
+function pause() { if (state !== 'play') return; state = 'paused'; setPlaying(false); stickEnd(); keys.clear(); show('paused'); }
+function resume() { if (state !== 'paused') return; state = 'play'; initAudio(); setPlaying(true); show(null); last = performance.now(); (document.activeElement as HTMLElement | null)?.blur(); }
+$('play').onclick = start; $('again').onclick = start; $('to-menu').onclick = toMenu; $('pause').onclick = pause; $('resume').onclick = resume;
+$('quit').onclick = () => { if (state === 'paused' && me) { why = 'You stepped off the ice'; me.alive = false; world.balls = world.balls.filter(b => b !== me); over(); } };
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); suspend(document.hidden); });
+
+// ---------- badges ----------
+function earn(id: string) {
+  if (badges[id]) return;
+  const s = BADGES.find(q => q.id === id); if (!s) return;
+  badges = { ...badges, [id]: Date.now() }; store.set('badges', badges); runBadges.push(id);
+  const h = s.hat ? HATS[hatIndex(s.hat)].name : '';
+  if (state === 'play' || state === 'dying') { toast(`${s.icon} Badge: ${s.name}${h ? ` · ${h} unlocked` : ''}`, 3200); sfx.star(); }
+}
+
+// ---------- input ----------
+const pointer = { x: 0, y: 0, on: false }, keys = new Set<string>();
+let stickId = -1, sx = 0, sy = 0, kx = 0, ky = 0;
+const stick = $('stick'), knob = $('knob'), scene = $('scene');
+function stickEnd() { stickId = -1; kx = ky = 0; stick.hidden = true; }
+function doRam() { if (state === 'play' && me) { aim(); if (world.ram(me)) { sfx.ram(); navigator.vibrate?.(15); R.puff(me.x - me.dx * radiusOf(me.m), me.y - me.dy * radiusOf(me.m), 8, 160, 9); } } }
+scene.addEventListener('pointerdown', e => {
+  if (state !== 'play') return; e.preventDefault(); initAudio();
+  if (e.pointerType === 'mouse') { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true; if (e.button === 0) doRam(); return; }
+  document.body.classList.add('touch');
+  if (stickId >= 0) { doRam(); return; } // a second finger rams
+  stickId = e.pointerId; sx = e.clientX; sy = e.clientY; kx = ky = 0; pointer.on = false;
+  try { scene.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
+  stick.hidden = false; stick.style.left = sx + 'px'; stick.style.top = sy + 'px'; knob.style.transform = '';
+});
+addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true; return; }
+  if (e.pointerId !== stickId) return;
+  kx = e.clientX - sx; ky = e.clientY - sy; const d = Math.hypot(kx, ky);
+  if (d > 56) { sx += kx * (1 - 56 / d); sy += ky * (1 - 56 / d); kx *= 56 / d; ky *= 56 / d; stick.style.left = sx + 'px'; stick.style.top = sy + 'px'; } // the stick follows the thumb
+  knob.style.transform = `translate(${kx}px, ${ky}px)`;
+});
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => { if ((e as PointerEvent).pointerId === stickId) stickEnd(); });
+$('ram').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); initAudio(); doRam(); });
+scene.addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('blur', () => keys.clear());
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const a = document.activeElement, onButton = a instanceof HTMLButtonElement && a.offsetParent !== null;
+  if (state === 'play') {
+    if (/^Arrow|^Space$/.test(e.code)) e.preventDefault();
+    if (e.code === 'Space' && !e.repeat) doRam();
+    if (e.code === 'KeyP' || e.code === 'Escape') { pause(); return; }
+    if (e.code === 'KeyM' && !e.repeat) $('mute').click();
+    if (/^(Arrow|Key[WASD]$)/.test(e.code)) { keys.add(e.code); pointer.on = false; }
+  } else if (state === 'paused') { if (e.code === 'KeyP' || e.code === 'Escape') resume(); }
+  else if (e.code === 'Escape' && (!$('how').hidden || !$('book').hidden)) $('book-close').click();
+  else if ((e.code === 'Enter' || e.code === 'Space') && !e.repeat && !onButton && $('how').hidden && $('book').hidden && state !== 'dying') { e.preventDefault(); start(); }
+});
+addEventListener('keyup', e => keys.delete(e.code));
+
+function aim() {
+  if (!me || me.falling > 0) return;
+  const has = (...k: string[]) => k.some(q => keys.has(q)) ? 1 : 0;
+  const ax = has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft'), ay = has('KeyS', 'ArrowDown') - has('KeyW', 'ArrowUp');
+  const go = (x: number, y: number, thr: number) => { const d = Math.hypot(x, y); if (d < 0.01) { me!.thr = 0; return; } me!.dx = x / d; me!.dy = y / d; me!.thr = thr; };
+  if (ax || ay) go(ax, ay, 1);
+  else if (stickId >= 0) go(kx, ky, clamp((Math.hypot(kx, ky) - 5) / 34, 0, 1));
+  else if (pointer.on) { const p = R.toWorld(pointer.x, pointer.y), dx = p.x - me.x, dy = p.y - me.y, d = Math.hypot(dx, dy), r = radiusOf(me.m); go(dx, dy, clamp((d - r * 0.3) / (r * 2 + 60), 0, 1)); }
+  else me.thr = 0;
+}
+
+// ---------- HUD ----------
+let tips: [number, string][] = [], toastEnd = 0, boardT = 0, shown = 0, warnEnd = 0;
+function toast(s: string, ms = 3000) { $('toast').textContent = s; $('toast').classList.add('show'); toastEnd = performance.now() + ms; }
+function banner(big: string, small: string) { const b = $('banner'); b.innerHTML = `${big}<small>${small}</small>`; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
+const map = $<HTMLCanvasElement>('map').getContext('2d')!;
+function hud(dt: number) {
+  const now = performance.now();
+  if (now > toastEnd) $('toast').classList.remove('show');
+  $('warnbar').classList.toggle('show', now < warnEnd);
+  if (me && state === 'play' && tips.length && world.time - me.born > tips[0][0]) toast(tips.shift()![1], 3600);
+  if (mode.round) { const s = Math.ceil(world.left); $('clock').textContent = clock(s); $('clock').classList.toggle('low', s <= 15); }
+  else $('clock').textContent = me ? clock(world.time - me.born) : '';
+  if (!me) return;
+  const n = Math.floor(me.m), el = $('size');
+  if (n > shown && shown && state === 'play' && n % 5 === 0) { el.classList.remove('up'); void el.offsetWidth; el.classList.add('up'); } shown = n;
+  el.textContent = fmt(me.m); $('kos').textContent = '' + me.kos;
+  const ready = me.ramCd <= 0 && me.m >= RAM_MIN;
+  $('ram').classList.toggle('off', !ready); $('ramfill').style.height = (me.ramCd / RAM_CD * 100).toFixed(0) + '%';
+  boardT -= dt; if (boardT > 0) return; boardT = 0.25;
+  const L = world.board, i = L.indexOf(me), rows = R.w < 561 ? 5 : 8;
+  if (i >= 0) { $('rank').textContent = `#${i + 1} of ${L.length}`; if (world.time - me.born > 1) {
+    bestRank = Math.min(bestRank, i + 1);
+    if (i < 3 && i < topped && state === 'play' && world.time - me.born > 4) { topped = i; toast(i ? `You’re #${i + 1}!` : 'You’re the biggest! Keep away from the edge', 2200); sfx.star(); if (!i && level.id === 'hard') earn('hardcrown'); }
+  } }
+  const row = (b: Ball, k: number, x = '') => `<li class="${b === me ? 'me ' : ''}${x}"><span class="n">${k ? k + 1 : '👑'}</span><i style="background:${COLORS[b.color]}"></i><span>${b.name}</span><span class="sc">${fmt(b.m)}</span></li>`;
+  $('board').innerHTML = L.slice(0, rows).map((b, k) => row(b, k)).join('') + (i >= rows ? row(me, i, 'gap') : '');
+  // minimap: the floe and everyone on it
+  const s = 160 / W; map.clearRect(0, 0, 160, 160);
+  map.fillStyle = 'rgba(225,242,252,.9)'; const step = 2; // sample the grid coarsely
+  for (let j = 0; j < 128; j += step) for (let q = 0; q < 128; q += step) if (world.ice[j * 128 + q]) map.fillRect(q * 1.25, j * 1.25, 2.5, 2.5);
+  for (const b of L) { if (b === me) continue; map.fillStyle = b.m > me.m * 1.15 ? '#e8413c' : '#5d7690'; map.beginPath(); map.arc(b.x * s, b.y * s, Math.max(2, radiusOf(b.m) * s), 0, 7); map.fill(); }
+  map.fillStyle = '#0f2c48'; map.strokeStyle = '#fff'; map.lineWidth = 2; map.beginPath(); map.arc(me.x * s, me.y * s, Math.max(4.5, radiusOf(me.m) * s), 0, 7); map.fill(); map.stroke();
+}
+
+// ---------- loop ----------
+const MARKS = [50, 100, 200, 400, 600, 1000, 1500, 2500];
+const near = (x: number, y: number) => Math.abs(x - R.cam.x) < R.w / R.cam.z && Math.abs(y - R.cam.y) < R.h / R.cam.z;
+function events() {
+  for (const e of world.events) {
+    if (e.type === 'timeup') {
+      if (state === 'play' && me) { timeUp = true; const p = world.board.indexOf(me) + 1; banner('Time!', p === 1 ? 'You’re the biggest!' : `You finished #${p}`); sfx.bellEnd(); state = 'dying'; deadAt = performance.now(); setPlaying(false); stickEnd();
+        if (me.alive && me.falling <= 0) { earn('bell'); if (p === 1) { earn('first'); if (level.id === 'hard') earn('hardcrown'); } } }
+    } else if (e.type === 'hit') {
+      const mine = e.a === me || e.b === me;
+      if (e.force > 120 && (mine || near(e.x, e.y))) { const v = clamp(e.force / 500, 0.2, 1); if (mine || e.force > 220) sfx.thump(mine ? v : v * 0.4); R.puff(e.x, e.y, mine ? 7 : 4, 90 + e.force * 0.3, 6 + Math.sqrt(Math.max(e.a.m, e.b.m)) * 0.4); }
+      if (mine && e.force > 200) { R.shake = Math.min(10, e.force / 60); navigator.vibrate?.(12); }
+    } else if (e.type === 'ram') {
+      if (e.b !== me && near(e.b.x, e.b.y)) R.puff(e.b.x - e.b.dx * radiusOf(e.b.m), e.b.y - e.b.dy * radiusOf(e.b.m), 5, 120, 7);
+    } else if (e.type === 'fall') {
+      const b = e.b, r = radiusOf(b.m);
+      if (near(b.x, b.y)) { R.ring(b.x, b.y, r * 1.3, '#cfefff', 0.5); R.puff(b.x, b.y, 14, 220, 8, '#bfe6ff', 260); sfx.splash(b === me ? 1 : clamp(r / 80, 0.2, 0.6)); }
+      if (e.by === me && me) {
+        sfx.ko(); hold = 0.06; R.text(b.x, b.y - r, `+${Math.round(b.m * 0.3)}`, '#ffd23f'); R.shake = 6; navigator.vibrate?.(25);
+        earn('push'); if (b.m > me.m) earn('giant'); if (me.kos >= 10) earn('ten');
+        koTimes.push(world.time); koTimes = koTimes.filter(t => world.time - t <= 10); if (koTimes.length >= 3) earn('triple');
+        toast(`You knocked ${b.name} into the sea!`, 1800);
+      }
+      if (b === me) {
+        killer = e.by?.name ?? ''; why = e.by ? `${e.by.name} knocked you into the sea` : chased >= 0 && world.time - chased < 6 ? 'The ice broke under you' : 'You rolled off the edge';
+        state = 'dying'; deadAt = performance.now(); focus = { x: b.x, y: b.y, r }; sfx.die(); R.shake = 12; setPlaying(false); stickEnd(); navigator.vibrate?.(80);
+      }
+    } else if (e.type === 'warn') {
+      if (me && state === 'play') {
+        const d = Math.hypot(e.x - me.x, e.y - me.y);
+        if (e.target === me || d < radiusOf(me.m) + 500) { warnEnd = performance.now() + 2400; sfx.warn(); navigator.vibrate?.([20, 40, 20]); if (e.target === me) chased = world.time; }
+        else if (near(e.x, e.y)) sfx.warn();
+      }
+    } else if (e.type === 'break') {
+      if (near(e.x, e.y)) { sfx.crack(); R.shake = Math.max(R.shake, 7); R.puff(e.x, e.y, 16, 260, 10, '#e7f6ff'); }
+    } else if (e.type === 'crack') { if (near(e.x, e.y)) sfx.crack(); }
+  }
+}
+
+let last = performance.now(), acc = 0, crunchT = 0;
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  const dt = clamp((now - last) / 1000, 0, 0.1); last = now;
+  if (state !== 'paused') {
+    hold = Math.max(0, hold - dt);
+    acc += dt * (state === 'dying' ? 0.4 : hold > 0 ? 0.2 : 1);
+    if (state === 'play') aim();
+    for (let n = 0; acc >= 1 / 60 && n < 5; n++) { acc -= 1 / 60; world.step(1 / 60); events(); }
+    if (acc > 0.1) acc = 0;
+  }
+  if (me?.alive && me.falling <= 0) focus = { x: me.x, y: me.y, r: radiusOf(me.m) };
+  else if (state === 'menu') { const a = world.time * 0.05; focus = { x: W / 2 + Math.cos(a) * 700, y: W / 2 + Math.sin(a) * 700, r: 120 }; }
+  if (state === 'play' && me) {
+    while (MARKS[milestone] && me.m >= MARKS[milestone]) { if (MARKS[milestone] >= 100) { toast(`Size ${fmt(MARKS[milestone])}!`, 1800); sfx.star(); } milestone++; }
+    if (me.m >= 200) earn('s200'); if (me.m >= 600) earn('s600'); if (me.m >= 1500) earn('s1500');
+    if (!mode.round && world.time - me.born >= 300) earn('endless');
+    if (chased >= 0 && world.time - chased > 4.5) { if (me.alive && me.falling <= 0) earn('crackjump'); chased = -1; }
+    const sp = Math.hypot(me.vx, me.vy); crunchT -= dt; if (sp > 60 && crunchT <= 0) { crunchT = 0.13; sfx.crunch(clamp(sp / 400, 0.3, 1)); }
+    const tick = mode.round && world.left <= 10 ? Math.ceil(world.left) : 0;
+    if (tick && tick !== lastTick) sfx.tick(); lastTick = tick;
+    setTense(!!mode.round && world.left < 40);
+  }
+  if (state === 'dying' && now - deadAt > (timeUp ? 2000 : 1300)) over();
+  R.draw(world, me?.alive ? me : null, focus, state === 'paused' ? 0 : dt);
+  if (!$('hud').hidden) hud(dt);
+}
+menu(); paintSound(); setSound(sound); requestAnimationFrame(frame);
+(window as any).__snow = { get world() { return world; }, get me() { return me; }, get state() { return state; }, R, radiusOf, ram: doRam, earn };

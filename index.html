@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0f3a5f" />
+    <meta name="description" content="Snowball.io: roll a snowball across a melting ice floe. Pick up snow to grow, ram smaller balls into the sea, and roll inward when the ice cracks under your weight." />
+    <meta property="og:title" content="Snowball.io" />
+    <meta property="og:description" content="Roll, grow, shove. The floe melts, and heavy snowballs crack the ice." />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>Snowball.io</title>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="hud" class="hud" hidden>
+      <div class="lefty"><div class="card stats" id="stats"><div><b id="size">12</b> <small>size</small> <span id="clock" class="round"></span></div><div class="dim"><span id="rank">#1</span> · <span id="kos">0</span> knocked off</div></div><div class="btns"><button id="pause" type="button" aria-label="Pause">❚❚</button><button id="mute" type="button" aria-label="Sound"></button></div></div>
+      <ol class="card board" id="board"></ol>
+      <div class="banner" id="banner"></div>
+      <div class="toast" id="toast"></div>
+      <div class="warnbar" id="warnbar">CRACK! ROLL INWARD</div>
+      <button class="act ram" id="ram" type="button" aria-label="Ram"><svg viewBox="0 0 40 40"><circle cx="24" cy="20" r="10"/><path d="M4 13h8M2 20h9M4 27h8"/></svg><span>RAM</span><i id="ramfill"></i></button>
+      <canvas id="map" width="160" height="160"></canvas>
+      <div class="stick" id="stick" hidden><i id="knob"></i></div>
+    </div>
+
+    <section class="overlay" id="menu">
+      <div class="panel">
+        <h1>Snowball<em>.io</em></h1>
+        <p class="tag">Roll over fresh snow to grow. Ram smaller snowballs into the sea. The floe melts inward, and <b>heavy snowballs crack the ice</b>.</p>
+        <div class="look"><canvas id="preview" width="120" height="120"></canvas><div class="colors" id="colors" role="group" aria-label="Scarf colour"></div></div>
+        <div class="hats" id="hats" role="group" aria-label="Your hat"></div>
+        <div class="seg two" id="modes" role="group" aria-label="Mode"></div>
+        <div class="seg" id="levels" role="group" aria-label="Difficulty"></div>
+        <p class="blurb" id="blurb"></p>
+        <button class="btn primary" id="play" type="button">Play</button>
+        <div class="row"><button class="btn" id="how-btn" type="button">How to play</button><button class="btn" id="badges-btn" type="button">Badges</button></div>
+        <button class="btn slim" id="sound-btn" type="button"></button>
+        <p class="best" id="best"></p>
+      </div>
+    </section>
+
+    <section class="overlay" id="how" hidden>
+      <div class="panel">
+        <h2>How to play</h2>
+        <ul>
+          <li class="touch-only"><b>Roll:</b> drag a thumb anywhere. <b>RAM</b> is the round button; a tap with a second finger also rams.</li>
+          <li class="mouse-only"><b>Roll:</b> point with the mouse (or WASD / arrows). <b>Ram:</b> click or Space. <b>P</b> pauses, <b>M</b> mutes.</li>
+          <li><b>Snow makes you bigger.</b> White patches are fresh snow; you pick it up as you roll. Bare blue ice has none left (it slowly snows again).</li>
+          <li><b>Bigger is heavier:</b> slower, but hard to shove. A <b>red ring</b> marks a snowball heavier than you.</li>
+          <li><b>Ram</b> to charge forward and shove. Knock a snowball into the sea and you take a chunk of its snow.</li>
+          <li><b>The floe melts</b> in from the edge, so the fight drifts to the middle.</li>
+          <li><b>Heavy snowballs crack the ice.</b> When a crack flashes near you, roll inward: the far side breaks off and sinks. Fast snowballs can hop a fresh crack.</li>
+        </ul>
+        <button class="btn primary" id="how-close" type="button">Got it</button>
+      </div>
+    </section>
+
+    <section class="overlay" id="book" hidden>
+      <div class="panel wide">
+        <h2>Badges</h2>
+        <p class="dim" id="book-n"></p>
+        <ul class="book" id="book-list"></ul>
+        <button class="btn primary" id="book-close" type="button">Back</button>
+      </div>
+    </section>
+
+    <section class="overlay" id="over" hidden>
+      <div class="panel">
+        <p class="why" id="why"></p>
+        <div class="score"><b id="o-size">0</b><small>biggest size</small></div>
+        <div class="stats3"><div><b id="o-rank"></b><small>rank</small></div><div><b id="o-kos"></b><small>knocked off</small></div><div><b id="o-rams"></b><small>rams</small></div><div><b id="o-time"></b><small>time</small></div></div>
+        <ul class="newst" id="o-new" hidden></ul>
+        <p class="best" id="o-best"></p>
+        <button class="btn primary" id="again" type="button">Play again</button>
+        <div class="row"><button class="btn" id="to-menu" type="button">Menu</button><button class="btn" id="o-badges" type="button">Badges</button></div>
+      </div>
+    </section>
+
+    <section class="overlay" id="paused" hidden>
+      <div class="panel">
+        <h2>Paused</h2>
+        <p class="keys mouse-only">Mouse to roll · click or Space to ram · M mutes</p>
+        <p class="keys touch-only">Drag to roll · RAM button (or a second finger)</p>
+        <button class="btn primary" id="resume" type="button">Resume</button>
+        <div class="row"><button class="btn" id="p-sound" type="button"></button><button class="btn" id="quit" type="button">End game</button></div>
+      </div>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
