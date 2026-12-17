@@ -66,7 +66,7 @@ export class Renderer {
       const s = Math.min(1, world.snow[k]), sinking = world.sink[k] > 0;
       // bare ice is a clear blue; snow on top is near white
       let r = 150 + 103 * s, g = 196 + 59 * s, b = 230 + 25 * s;
-      if (world.crack[k] > 0) { const q = blink && world.crack[k] < 1.2 ? 0.2 : 0.45; r *= q; g *= q + 0.1; b *= q + 0.25; }
+      if (world.crack[k] > 0) { const q = blink && world.crack[k] < 1.2 ? 0.7 : 0.85; r *= q; g *= q; b *= q + 0.08; }
       if (sinking) { const q = 0.55 + 0.45 * (world.sink[k] / 1.1); r *= q; g *= q; b *= q; }
       d[p] = r; d[p + 1] = g; d[p + 2] = b; d[p + 3] = sinking ? 170 + 85 * (world.sink[k] / 1.1) : 255;
     }
@@ -132,7 +132,18 @@ export class Renderer {
     g.setTransform(z * this.dpr, 0, 0, z * this.dpr, L * this.dpr, T * this.dpr);
     g.imageSmoothingEnabled = true;
     g.translate(0, 16); g.fillStyle = '#2f5d88'; g.fill(this.coast); g.translate(0, -16);
-    g.save(); g.clip(this.coast); g.drawImage(this.ice, 0, 0, W, W); g.restore();
+    g.save(); g.clip(this.coast); g.drawImage(this.ice, 0, 0, W, W);
+    // cracks: a dark jagged line that flashes as it is about to open
+    if (world.cracks.length) {
+      g.lineJoin = 'miter'; g.lineCap = 'butt';
+      for (const k of world.cracks) {
+        const p = k.pts, open = k.t <= 0, urgent = k.t < 1.2, flash = urgent && Math.sin(t * 22) > 0;
+        g.beginPath(); g.moveTo(p[0], p[1]); for (let q = 2; q < p.length; q += 2) g.lineTo(p[q], p[q + 1]);
+        if (!open) { g.strokeStyle = flash ? '#ffffff' : 'rgba(255,255,255,.7)'; g.lineWidth = Math.max(14, 5 / z); g.stroke(); }
+        g.strokeStyle = open ? '#0f3b5c' : flash ? '#e8413c' : '#1d4f7a'; g.lineWidth = open ? 30 : Math.max(6, 2.2 / z) * (urgent ? 1.4 : 1); g.stroke();
+      }
+    }
+    g.restore();
 
     const hw = w / 2 / z, hh = h / 2 / z, x0 = cam.x - hw, x1 = cam.x + hw, y0 = cam.y - hh, y1 = cam.y + hh;
     const on = (x: number, y: number, r: number) => x + r > x0 && x - r < x1 && y + r > y0 && y - r < y1;

@@ -59,6 +59,8 @@ export class World {
   time = 0; left: number; done = false; dirty = true; iceCells = 0;
   /** bumps whenever the coastline changes, so the renderer knows to redraw the outline */
   shape = 1;
+  /** cracks you can see: a jagged line, and seconds until it opens (negative once open, for a moment) */
+  cracks: { pts: number[]; t: number }[] = [];
   private rs: number; private nid = 1; private respawn: number[] = []; private scanT = 0; private crackT: number;
   private ph = [0, 0, 0];
 
@@ -253,8 +255,10 @@ export class World {
       else if (this.sink[k] > 0) { this.sink[k] -= dt; if (this.sink[k] <= 0) { this.sink[k] = 0; this.ice[k] = 0; this.snow[k] = 0; this.dirty = true; this.shape++; } }
     }
     if (opened) { this.dirty = true; this.cutAdrift(); }
+    for (const k of this.cracks) k.t -= dt;
+    if (this.cracks.length && this.cracks[0].t < -0.6) this.cracks.shift();
     this.crackT -= dt;
-    if (this.crackT <= 0 && this.time > 6 && this.iceCells > 300) {
+    if (this.crackT <= 0 && this.time > 18 && this.iceCells > 300) { // a calm first stretch
       this.crackT = (this.mode.round ? 6.5 : 8) + this.rnd() * 4;
       this.startCrack();
     }
@@ -267,7 +271,7 @@ export class World {
     if (!target && this.rnd() < 0.75) {
       let bs = 0;
       for (const b of this.balls) {
-        if (!b.alive || b.falling > 0 || b.m < 45) continue;
+        if (!b.alive || b.falling > 0 || b.m < 45 || this.time - b.born < 8) continue; // not the newly arrived
         const gap = this.edgeGap(b.x, b.y, 700), s = b.m * (1 - gap / 700) * (0.6 + this.rnd() * 0.8);
         if (s > bs) { bs = s; target = b; }
       }
@@ -292,6 +296,13 @@ export class World {
     }
     if (!marked) return;
     this.dirty = true;
+    const jag: number[] = []; // the line players see: the same path, with finer zig-zags
+    for (let p = 0; p + 1 < pts.length; p++) {
+      const [x0, y0] = pts[p], [x1, y1] = pts[p + 1], len = Math.hypot(x1 - x0, y1 - y0), n2 = Math.max(1, Math.round(len / 45)), nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
+      for (let q = 0; q < n2; q++) { const f = q / n2, o = q ? (this.rnd() - 0.5) * 34 : 0; jag.push(x0 + (x1 - x0) * f + nx * o, y0 + (y1 - y0) * f + ny * o); }
+    }
+    const last = pts[pts.length - 1]; jag.push(last[0], last[1]);
+    this.cracks.push({ pts: jag, t: WARN });
     const mx = c + Math.cos(a0!) * inner!, my = c + Math.sin(a0!) * inner!;
     this.events.push({ type: 'warn', x: mx, y: my, target });
   }

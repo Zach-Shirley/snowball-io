@@ -27,7 +27,7 @@ const bestKey = (m = mode, l = level) => `${m.id}:${l.id}`;
 
 let world = new World(level, seed(), mode), me: Ball | null = null;
 let state: 'menu' | 'play' | 'dying' | 'over' | 'paused' = 'menu';
-let deadAt = 0, focus = { x: W / 2, y: W / 2, r: 60 }, milestone = 0, lastTick = 0, killer = '', hold = 0, topped = 9, timeUp = false, why = '';
+let brokeNear = -9, deadAt = 0, focus = { x: W / 2, y: W / 2, r: 60 }, milestone = 0, lastTick = 0, killer = '', hold = 0, topped = 9, timeUp = false, why = '';
 let koTimes: number[] = [], chased = -1, runBadges: string[] = [], bestRank = 99;
 // Timed rounds let you roll back in after a fall; these carry over between lives
 let bank = { kos: 0, rams: 0, peak: 0, falls: 0, born: 0 }, backAt = 0;
@@ -240,7 +240,7 @@ function events() {
         toast(`You knocked ${b.name} into the sea!`, 1800);
       }
       if (b === me) {
-        killer = e.by?.name ?? ''; why = e.by ? `${e.by.name} knocked you into the sea` : chased >= 0 && world.time - chased < 6 ? 'The ice broke under you' : 'You rolled off the edge';
+        killer = e.by?.name ?? ''; why = e.by ? `${e.by.name} knocked you into the sea` : (chased >= 0 && world.time - chased < 6) || world.time - brokeNear < 3 ? 'The ice broke under you' : 'You rolled off the edge';
         state = 'dying'; deadAt = performance.now(); focus = { x: b.x, y: b.y, r }; sfx.die(); R.shake = 12; stickEnd(); navigator.vibrate?.(80);
         if (mode.round && world.left > 15) { backAt = deadAt + 3000; banner('Splash!', `${why}. Back in 3…`); } else { backAt = 0; setPlaying(false); }
       }
@@ -251,6 +251,7 @@ function events() {
         else if (near(e.x, e.y)) sfx.warn();
       }
     } else if (e.type === 'break') {
+      if (me && Math.hypot(e.x - me.x, e.y - me.y) < 700) brokeNear = world.time;
       if (near(e.x, e.y)) { sfx.crack(); R.shake = Math.max(R.shake, 7); R.puff(e.x, e.y, 16, 260, 10, '#e7f6ff'); }
     } else if (e.type === 'crack') { if (near(e.x, e.y)) sfx.crack(); }
   }
