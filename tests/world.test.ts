@@ -91,4 +91,21 @@ describe('Snowball world', () => {
     expect(ring(560)).toBeGreaterThan(5); expect(ring(560)).toBeLessThan(110);
     run(w, 200); expect(ring(560)).toBeLessThan(120);
   });
+
+  it('Timed ends at once as a win when you are the last snowball, and not while rivals can still come back', () => {
+    const w = new World(LEVELS[1], 5, MODES[0]), me = w.addPlayer('P', 0); me.safe = 999;
+    const wins = () => { let n = 0; for (let i = 0; i < 30; i++) { w.step(1 / 60); n += w.events.filter(e => e.type === 'win').length; } return n; };
+    // early on, emptied bots come back, so no win yet
+    for (const b of w.balls) if (b.bot) { b.alive = false; (w as any).respawn.push(w.time + 2); }
+    expect(wins()).toBe(0); expect(w.done).toBe(false);
+    // in the last 45 s nobody returns: clearing the field wins straight away, with time left on the clock
+    w.left = 40; for (const b of w.balls) if (b.bot) { b.alive = false; (w as any).respawn.push(w.time + 0.1); }
+    expect(wins()).toBe(1); expect(w.done).toBe(true); expect(w.left).toBeGreaterThan(39);
+  });
+  it('Endless never declares a win: rivals keep arriving', () => {
+    const w = new World(LEVELS[1], 5, MODES[1]), me = w.addPlayer('P', 0); me.safe = 999;
+    for (const b of w.balls) if (b.bot) { b.alive = false; (w as any).respawn.push(w.time + 1); }
+    let n = 0; for (let i = 0; i < 300; i++) { w.step(1 / 60); n += w.events.filter(e => e.type === 'win').length; }
+    expect(n).toBe(0); expect(w.balls.filter(b => b.bot && b.alive).length).toBeGreaterThan(0);
+  });
 });

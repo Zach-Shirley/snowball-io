@@ -26,6 +26,7 @@ export const BADGES: Badge[] = [
   { id: 's600', name: 'Boulder', desc: 'Grow to size 600.', hat: 'tophat', icon: '🎩' },
   { id: 'bell', name: 'Still standing', desc: 'Be on the ice when a Timed round ends.', icon: '🔔' },
   { id: 'first', name: 'Last floe standing', desc: 'Finish a Timed round as the biggest.', hat: 'santa', icon: '🏆' },
+  { id: 'last', name: 'Last one rolling', desc: 'Knock every rival into the sea before the bell (Timed).', icon: '🥇' },
   { id: 'ten', name: 'Avalanche', desc: 'Knock off 10 snowballs in one game.', hat: 'viking', icon: '🏔' },
   { id: 'endless', name: 'Long winter', desc: 'Last 5 minutes in Endless.', hat: 'propeller', icon: '⏳' },
   { id: 'hardcrown', name: 'Ice royalty', desc: 'Be the biggest on Hard.', hat: 'icecrown', icon: '👑' },

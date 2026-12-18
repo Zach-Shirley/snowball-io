@@ -3,7 +3,8 @@
   font-family: ui-rounded, 'Arial Rounded MT Bold', 'Nunito', 'Segoe UI', system-ui, sans-serif; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #0f3a5f; color: var(--ink); overscroll-behavior: none; }
-body { touch-action: none; user-select: none; -webkit-user-select: none; }
+body { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+#scene, .act { touch-action: none; }
 [hidden] { display: none !important; }
 #scene { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; }
 button { font: inherit; color: inherit; cursor: pointer; }

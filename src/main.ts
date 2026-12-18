@@ -39,7 +39,7 @@ const label = () => daily ? 'today’s Daily' : `${mode.name} · ${level.name}${
 
 let world = new World(level, seed(), mode, floe), me: Ball | null = null;
 let state: 'menu' | 'play' | 'dying' | 'over' | 'paused' = 'menu';
-let topSince = -1, prevTop: Ball | null = null, brokeNear = -9, deadAt = 0, focus = { x: W / 2, y: W / 2, r: 60 }, milestone = 0, lastTick = 0, killer = '', hold = 0, topped = 9, timeUp = false, why = '';
+let topSince = -1, prevTop: Ball | null = null, brokeNear = -9, deadAt = 0, focus = { x: W / 2, y: W / 2, r: 60 }, milestone = 0, lastTick = 0, killer = '', hold = 0, topped = 9, timeUp = false, won = false, why = '';
 let koTimes: number[] = [], chased = -1, runBadges: string[] = [], bestRank = 99;
 // Timed rounds let you roll back in after a fall; these carry over between lives
 let bank = { kos: 0, rams: 0, peak: 0, falls: 0, born: 0 }, backAt = 0;
@@ -108,7 +108,7 @@ function start(fixed?: number) {
   initAudio(); setSound(sound);
   world = new World(level, typeof fixed === 'number' ? fixed : seed(), mode, floe); R.reset(); toastEnd = 0;
   me = world.addPlayer('You', color, hatIndex(hat));
-  bank = { kos: 0, rams: 0, peak: 0, falls: 0, born: world.time }; backAt = 0; milestone = 0; lastTick = 0; killer = ''; why = ''; hold = 0; topped = 9; shown = 0; state = 'play'; pointer.on = false; timeUp = false; runBadges = []; koTimes = []; chased = -1; bestRank = 99; stickEnd();
+  bank = { kos: 0, rams: 0, peak: 0, falls: 0, born: world.time }; backAt = 0; milestone = 0; lastTick = 0; killer = ''; why = ''; hold = 0; topped = 9; shown = 0; state = 'play'; pointer.on = false; timeUp = false; won = false; runBadges = []; koTimes = []; chased = -1; bestRank = 99; stickEnd();
   R.frame(me.x, me.y, radiusOf(me.m));
   games++; store.set('games', games);
   show(null); $('hud').hidden = false; $('banner').classList.remove('show'); setTense(false); setPlaying(true); boardT = 0;
@@ -126,7 +126,7 @@ function over() {
   const size = Math.floor(peak()), key = bestKey(), old = best[key] ?? 0, rec = size > old;
   if (rec) { best = { ...best, [key]: size }; store.set('best', best); }
   const place = world.board.indexOf(me) + 1;
-  $('why').textContent = timeUp && !place ? 'Time! You were in the sea at the bell' : timeUp && me.alive ? (place === 1 ? 'Time! You’re the biggest snowball' : `Time! You finished #${place}`) : why || 'Game over';
+  $('why').textContent = won ? `You win! Last snowball on the ice with ${clock(world.left)} to spare` : timeUp && !place ? 'Time! You were in the sea at the bell' : timeUp && me.alive ? (place === 1 ? 'Time! You’re the biggest snowball' : `Time! You finished #${place}`) : why || 'Game over';
   $('o-size').textContent = fmt(size); $('o-rank').textContent = timeUp && place ? '#' + place : bestRank < 99 ? '#' + bestRank : '-'; $('o-rank-l').textContent = timeUp && place ? 'final rank' : 'best rank';
   $('o-kos').textContent = '' + kos(); $('o-rams').textContent = '' + rams();
   $('o-time').textContent = clock(world.time - bank.born);
@@ -166,24 +166,40 @@ let stickId = -1, sx = 0, sy = 0, kx = 0, ky = 0;
 const stick = $('stick'), knob = $('knob'), scene = $('scene');
 function stickEnd() { stickId = -1; kx = ky = 0; stick.hidden = true; }
 function doRam() { if (state === 'play' && me) { aim(); if (world.ram(me)) { ramsAll++; store.set('rams', ramsAll); if (ramsAll >= 100) earn('ram100'); sfx.ram(); navigator.vibrate?.(15); R.puff(me.x - me.dx * radiusOf(me.m), me.y - me.dy * radiusOf(me.m), 8, 160, 9); } } }
+// Phones: native touch events where the browser has them (iOS Safari and in-app browsers handle these most
+// dependably); pointer events for the mouse, and for touch only where touch events don't exist.
+const touchEv = 'ontouchstart' in window;
+function stickDown(id: number, x: number, y: number) {
+  document.body.classList.add('touch');
+  if (stickId >= 0) { doRam(); return; } // a second finger rams
+  stickId = id; sx = x; sy = y; kx = ky = 0; pointer.on = false;
+  stick.hidden = false; stick.style.left = sx + 'px'; stick.style.top = sy + 'px'; knob.style.transform = '';
+}
+function stickMove(x: number, y: number) {
+  kx = x - sx; ky = y - sy; const d = Math.hypot(kx, ky);
+  if (d > 56) { sx += kx * (1 - 56 / d); sy += ky * (1 - 56 / d); kx *= 56 / d; ky *= 56 / d; stick.style.left = sx + 'px'; stick.style.top = sy + 'px'; } // the stick follows the thumb
+  knob.style.transform = `translate(${kx}px, ${ky}px)`;
+}
 scene.addEventListener('pointerdown', e => {
   if (state !== 'play') return; e.preventDefault(); initAudio();
   if (e.pointerType === 'mouse') { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true; if (e.button === 0) doRam(); return; }
-  document.body.classList.add('touch');
-  if (stickId >= 0) { doRam(); return; } // a second finger rams
-  stickId = e.pointerId; sx = e.clientX; sy = e.clientY; kx = ky = 0; pointer.on = false;
+  if (touchEv) return;
+  stickDown(e.pointerId, e.clientX, e.clientY);
   try { scene.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
-  stick.hidden = false; stick.style.left = sx + 'px'; stick.style.top = sy + 'px'; knob.style.transform = '';
 });
 addEventListener('pointermove', e => {
   if (e.pointerType === 'mouse') { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true; return; }
-  if (e.pointerId !== stickId) return;
-  kx = e.clientX - sx; ky = e.clientY - sy; const d = Math.hypot(kx, ky);
-  if (d > 56) { sx += kx * (1 - 56 / d); sy += ky * (1 - 56 / d); kx *= 56 / d; ky *= 56 / d; stick.style.left = sx + 'px'; stick.style.top = sy + 'px'; } // the stick follows the thumb
-  knob.style.transform = `translate(${kx}px, ${ky}px)`;
+  if (!touchEv && e.pointerId === stickId) stickMove(e.clientX, e.clientY);
 });
-for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => { if ((e as PointerEvent).pointerId === stickId) stickEnd(); });
-$('ram').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); initAudio(); doRam(); });
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => { if (!touchEv && (e as PointerEvent).pointerId === stickId) stickEnd(); });
+if (touchEv) {
+  const T = 1e6; // keep touch ids apart from pointer ids
+  scene.addEventListener('touchstart', e => { if (state !== 'play') return; e.preventDefault(); initAudio(); for (const t of Array.from(e.changedTouches)) stickDown(T + t.identifier, t.clientX, t.clientY); }, { passive: false });
+  addEventListener('touchmove', e => { if (state === 'play' || state === 'dying') e.preventDefault(); for (const t of Array.from(e.changedTouches)) if (T + t.identifier === stickId) stickMove(t.clientX, t.clientY); }, { passive: false });
+  for (const ev of ['touchend', 'touchcancel']) addEventListener(ev, e => { for (const t of Array.from((e as TouchEvent).changedTouches)) if (T + t.identifier === stickId) stickEnd(); });
+  $('ram').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); initAudio(); doRam(); }, { passive: false });
+}
+$('ram').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (touchEv && e.pointerType !== 'mouse') return; initAudio(); doRam(); });
 scene.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('blur', () => keys.clear());
 addEventListener('keydown', e => {
@@ -252,9 +268,11 @@ const MARKS = [50, 100, 200, 400, 600, 1000, 1500, 2500];
 const near = (x: number, y: number) => Math.abs(x - R.cam.x) < R.w / R.cam.z && Math.abs(y - R.cam.y) < R.h / R.cam.z;
 function events() {
   for (const e of world.events) {
-    if (e.type === 'timeup') {
-      if ((state === 'play' || (state === 'dying' && backAt)) && me) { backAt = 0; timeUp = true; const p = world.board.indexOf(me) + 1; banner('Time!', !p ? 'You were in the sea at the bell' : p === 1 ? 'You’re the biggest!' : `You finished #${p}`); sfx.bellEnd(); state = 'dying'; deadAt = performance.now(); setPlaying(false); stickEnd();
-        if (me.alive && me.falling <= 0) { earn('bell'); if (p === 1) { earn('first'); if (level.id === 'hard') earn('hardcrown'); } if (p && p <= 3 && bank.falls > 0) earn('comeback'); if (!bank.falls && level.id !== 'easy') earn('clean'); } }
+    if (e.type === 'timeup' || e.type === 'win') {
+      if ((state === 'play' || (state === 'dying' && backAt)) && me) { won = e.type === 'win'; backAt = 0; timeUp = true; const p = world.board.indexOf(me) + 1;
+        if (won) banner('You win!', 'Every rival is in the sea'); else banner('Time!', !p ? 'You were in the sea at the bell' : p === 1 ? 'You’re the biggest!' : `You finished #${p}`);
+        sfx.bellEnd(); state = 'dying'; deadAt = performance.now(); setPlaying(false); stickEnd();
+        if (me.alive && me.falling <= 0) { earn('bell'); if (won) earn('last'); if (p === 1) { earn('first'); if (level.id === 'hard') earn('hardcrown'); } if (p && p <= 3 && bank.falls > 0) earn('comeback'); if (!bank.falls && level.id !== 'easy') earn('clean'); } }
     } else if (e.type === 'hit') {
       const mine = e.a === me || e.b === me;
       if (e.force > 120 && (mine || near(e.x, e.y))) { const v = clamp(e.force / 500, 0.2, 1); if (mine || e.force > 220) sfx.thump(mine ? v : v * 0.4); R.puff(e.x, e.y, mine ? 7 : 4, 90 + e.force * 0.3, 6 + Math.sqrt(Math.max(e.a.m, e.b.m)) * 0.4); }

@@ -55,7 +55,8 @@ export type Ev =
   | { type: 'warn'; x: number; y: number; target: Ball | null }
   | { type: 'crack'; x: number; y: number }
   | { type: 'break'; x: number; y: number; cells: number }
-  | { type: 'timeup' };
+  | { type: 'timeup' }
+  | { type: 'win' };
 
 const NAMES = ['Flurry', 'Slush', 'Sleet', 'Frosty', 'Nippy', 'Blizz', 'Drift', 'Powder', 'Icicle', 'Hailey', 'Rime', 'Glacier', 'Mitten', 'Parka', 'Sledge', 'Tundra', 'Yeti', 'Pebble', 'Crunch', 'Snowdrop', 'Brrr', 'Chilly', 'Polar', 'Floe', 'Avalanche', 'Cocoa', 'Earmuff', 'Toboggan', 'Snowcone', 'Fluffy', 'Graupel', 'Frost Bite', 'Wintergreen', 'Boots', 'Mx. Mittens', 'Sir Slide', 'Old Salt', 'Jack', 'Woolly', 'Penguin', 'Sherbet', 'Igloo', 'Comet', 'Puffin', 'Nordic', 'Aurora'];
 const D16: [number, number][] = Array.from({ length: 16 }, (_, k) => [Math.cos(k * 0.3927), Math.sin(k * 0.3927)]);
@@ -191,6 +192,8 @@ export class World {
       this.respawn.splice(i, 1);
       if (!this.mode.round || this.left > 45) this.addBot(12 + this.rnd() * 18);
     }
+    // Timed: once no rival is left on the ice and none is coming back, the last snowball wins at once
+    if (this.mode.round && !this.done && (this.left <= 45 || !this.respawn.length) && !this.balls.some(b => b.bot && b.alive) && this.balls.some(b => !b.bot && b.alive && b.falling <= 0)) { this.done = true; this.events.push({ type: 'win' }); }
     if (this.balls.some(b => !b.alive)) this.balls = this.balls.filter(b => b.alive);
     this.board = this.ranked();
   }
