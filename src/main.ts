@@ -39,7 +39,7 @@ const label = () => daily ? 'today’s Daily' : `${mode.name} · ${level.name}${
 
 let world = new World(level, seed(), mode, floe), me: Ball | null = null;
 let state: 'menu' | 'play' | 'dying' | 'over' | 'paused' = 'menu';
-let topSince = -1, prevTop: Ball | null = null, brokeNear = -9, deadAt = 0, focus = { x: W / 2, y: W / 2, r: 60 }, milestone = 0, lastTick = 0, killer = '', hold = 0, topped = 9, timeUp = false, won = false, why = '';
+let topSince = -1, prevTop: Ball | null = null, brokeNear = -9, deadAt = 0, focus = { x: W / 2, y: W / 2, r: 60 }, milestone = 0, lastTick = 0, killer = '', hold = 0, topped = 9, timeUp = false, won = false, why = '', showdown = false, rivalsLeft = -1;
 let koTimes: number[] = [], chased = -1, runBadges: string[] = [], bestRank = 99;
 // Timed rounds let you roll back in after a fall; these carry over between lives
 let bank = { kos: 0, rams: 0, peak: 0, falls: 0, born: 0 }, backAt = 0;
@@ -108,7 +108,7 @@ function start(fixed?: number) {
   initAudio(); setSound(sound);
   world = new World(level, typeof fixed === 'number' ? fixed : seed(), mode, floe); R.reset(); toastEnd = 0;
   me = world.addPlayer('You', color, hatIndex(hat));
-  bank = { kos: 0, rams: 0, peak: 0, falls: 0, born: world.time }; backAt = 0; milestone = 0; lastTick = 0; killer = ''; why = ''; hold = 0; topped = 9; shown = 0; state = 'play'; pointer.on = false; timeUp = false; won = false; runBadges = []; koTimes = []; chased = -1; bestRank = 99; stickEnd();
+  bank = { kos: 0, rams: 0, peak: 0, falls: 0, born: world.time }; backAt = 0; milestone = 0; lastTick = 0; killer = ''; why = ''; hold = 0; topped = 9; shown = 0; state = 'play'; pointer.on = false; timeUp = false; won = false; showdown = false; rivalsLeft = -1; R.hunt = false; $('rivals').hidden = true; runBadges = []; koTimes = []; chased = -1; bestRank = 99; stickEnd();
   R.frame(me.x, me.y, radiusOf(me.m));
   games++; store.set('games', games);
   show(null); $('hud').hidden = false; $('banner').classList.remove('show'); setTense(false); setPlaying(true); boardT = 0;
@@ -245,6 +245,16 @@ function hud(dt: number) {
   const n = Math.floor(me.m), el = $('size');
   if (n > shown && shown && state === 'play' && n % 5 === 0) { el.classList.remove('up'); void el.offsetWidth; el.classList.add('up'); } shown = n;
   el.textContent = fmt(me.m); $('kos').textContent = '' + kos();
+  // Timed showdown: in the last 45 s rivals stop rolling back, so count them down; clear the ice to win early
+  if (mode.round && world.left <= 45 && !timeUp && (state === 'play' || state === 'dying')) {
+    if (!showdown) { showdown = true; banner('Showdown!', 'Rivals stop rolling back. Clear the ice to win'); sfx.star(); }
+    const n = world.balls.filter(b => b.bot && b.alive && b.falling <= 0).length, box = $('rivals');
+    if (n !== rivalsLeft) {
+      box.hidden = false; box.textContent = n === 1 ? '⚔ 1 rival left' : `⚔ ${n} rivals left`; box.classList.toggle('few', n <= 3);
+      if (rivalsLeft > n) { box.classList.remove('drop'); void box.offsetWidth; box.classList.add('drop'); if (n === 1 && state === 'play') toast('One rival left! Knock them in to win', 2600); else if (n <= 3 && state === 'play') toast(`${n} rivals left!`, 1600); }
+      rivalsLeft = n; R.hunt = n <= 5;
+    }
+  } else if (timeUp) R.hunt = false;
   const ready = me.ramCd <= 0 && me.m >= RAM_MIN;
   $('ram').classList.toggle('off', !ready); $('ramfill').style.height = (me.ramCd / RAM_CD * 100).toFixed(0) + '%';
   boardT -= dt; if (boardT > 0) return; boardT = 0.25;

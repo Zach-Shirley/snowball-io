@@ -243,17 +243,20 @@ export class Renderer {
   }
 
   /** arrows at the rim for big balls close by, off screen */
+  /** Showdown with few rivals left: point at every one of them, not only the dangerous ones */
+  hunt = false;
   private warnings(world: World, me: Ball) {
     const { ctx: g, cam, w, h } = this, m = 22;
     const px = (me.x - cam.x) * cam.z + w / 2, py = (me.y - cam.y) * cam.z + h / 2;
     for (const b of world.balls) {
-      if (b === me || !b.alive || b.falling > 0 || b.m < me.m * 1.15) continue;
+      const prey = b.m < me.m * 1.15;
+      if (b === me || !b.alive || b.falling > 0 || (prey && !this.hunt)) continue;
       const X = (b.x - cam.x) * cam.z + w / 2, Y = (b.y - cam.y) * cam.z + h / 2;
       if (X > 0 && X < w && Y > 0 && Y < h) continue;
-      const gap = Math.hypot(b.x - me.x, b.y - me.y) - radiusOf(b.m) - radiusOf(me.m), near = 1 - gap / 650; if (near <= 0.05) continue;
+      const gap = Math.hypot(b.x - me.x, b.y - me.y) - radiusOf(b.m) - radiusOf(me.m), near = prey ? Math.max(0.35, 1 - gap / 1600) : 1 - gap / 650; if (near <= 0.05) continue;
       const dx = X - px, dy = Y - py, f = Math.min(dx > 0 ? (w - m - px) / dx : dx < 0 ? (m - px) / dx : 9, dy > 0 ? (h - m - py) / dy : dy < 0 ? (m - py) / dy : 9), u = 9 + near * 8;
       g.save(); g.translate(clamp(px + dx * f, m, w - m), clamp(py + dy * f, m, h - m)); g.rotate(Math.atan2(dy, dx)); g.globalAlpha = 0.5 + near * 0.5;
-      g.fillStyle = '#ff5a4e'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); g.moveTo(u, 0); g.lineTo(-u * 0.7, u); g.lineTo(-u * 0.25, 0); g.lineTo(-u * 0.7, -u); g.closePath(); g.stroke(); g.fill(); g.restore();
+      g.fillStyle = prey ? '#ffd23f' : '#ff5a4e'; g.strokeStyle = prey ? '#123049' : '#fff'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); g.moveTo(u, 0); g.lineTo(-u * 0.7, u); g.lineTo(-u * 0.25, 0); g.lineTo(-u * 0.7, -u); g.closePath(); g.stroke(); g.fill(); g.restore();
     }
   }
 
