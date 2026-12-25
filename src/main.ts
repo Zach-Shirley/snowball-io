@@ -150,6 +150,17 @@ function resume() { if (state !== 'paused') return; state = pausedFrom; if (stat
 $('play').onclick = () => { endDaily(); start(); }; $('daily').onclick = startDaily; $('again').onclick = () => start(); $('to-menu').onclick = toMenu; $('pause').onclick = pause; $('resume').onclick = resume;
 $('quit').onclick = () => { if (state === 'paused' && me) { if (pausedFrom !== 'dying') why = 'You stepped off the ice'; backAt = 0; me.alive = false; world.balls = world.balls.filter(b => b !== me); over(); } };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); suspend(document.hidden); });
+// on a computer, a game pauses when the window loses focus or the cursor leaves it (say, onto another monitor)
+const hasMouse = matchMedia('(any-pointer: fine)').matches;
+const pauseAway = () => { if (hasMouse) pause(); };
+addEventListener('blur', pauseAway);
+document.documentElement.addEventListener('mouseleave', pauseAway);
+// full screen: a button on the menu and pause card where the browser allows it; leaving full screen pauses
+const fsBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.fs-btn'));
+const paintFs = () => { for (const b of fsBtns) { b.hidden = !document.fullscreenEnabled; b.textContent = document.fullscreenElement ? '⛶ Leave full screen' : '⛶ Full screen'; } };
+for (const b of fsBtns) b.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); b.blur(); };
+document.addEventListener('fullscreenchange', () => { paintFs(); if (!document.fullscreenElement) pause(); });
+paintFs();
 
 // ---------- badges ----------
 function earn(id: string) {
