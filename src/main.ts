@@ -154,7 +154,14 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 const hasMouse = matchMedia('(any-pointer: fine)').matches;
 const pauseAway = () => { if (hasMouse) pause(); };
 addEventListener('blur', pauseAway);
-document.documentElement.addEventListener('mouseleave', pauseAway);
+// the cursor leaving pauses only after a full second outside (brushing the window edge or tab bar doesn't), and never while steering by keyboard
+let awayT = 0;
+const stopAway = () => { window.clearTimeout(awayT); awayT = 0; };
+const keySteer = () => [...keys].some(k => /^(Arrow|Key[WASD]$)/.test(k));
+document.documentElement.addEventListener('mouseleave', () => { stopAway(); if (hasMouse && !keySteer()) awayT = window.setTimeout(() => { awayT = 0; if (!keySteer()) pauseAway(); }, 1000); });
+document.documentElement.addEventListener('mouseenter', () => { stopAway(); });
+window.addEventListener('mousemove', (e) => { if (awayT && e.clientX >= 0 && e.clientY >= 0 && e.clientX < innerWidth && e.clientY < innerHeight) stopAway(); });
+window.addEventListener('blur', stopAway);
 // full screen: a button on the menu and pause card where the browser allows it; leaving full screen pauses
 const fsBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.fs-btn'));
 const paintFs = () => { for (const b of fsBtns) { b.hidden = !document.fullscreenEnabled; b.textContent = document.fullscreenElement ? '⛶ Leave full screen' : '⛶ Full screen'; } };
