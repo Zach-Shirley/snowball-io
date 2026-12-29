@@ -26,9 +26,9 @@ export const FINDS = [
   { icon: '🛷', name: 'Sled', tell: 'you roll faster' },
   { icon: '⚓', name: 'Anchor', tell: 'you are hard to shove' },
   { icon: '🌲', name: 'Fir tree', tell: 'you shove harder' },
-  { icon: '🧤', name: 'Mittens', tell: 'you gather more snow' },
+  { icon: '', name: 'Life ring', tell: 'it saves you from the sea once' }, // drawn by hand: older phones have no life ring picture
 ] as const;
-const SLED = 0, ANCHOR = 1, FIR = 2, MITTENS = 3;
+const SLED = 0, ANCHOR = 1, FIR = 2, RING = 3;
 export const FIND_R = 22; // how big one is on the ice
 
 export interface Level { id: string; name: string; blurb: string; bots: number; skill: [number, number]; seed: [number, number] }
@@ -64,6 +64,7 @@ export type Ev =
   | { type: 'hit'; a: Ball; b: Ball; force: number; x: number; y: number }
   | { type: 'ram'; b: Ball }
   | { type: 'stick'; b: Ball; kind: number; from: Ball | null }
+  | { type: 'saved'; b: Ball; x: number; y: number }
   | { type: 'fall'; b: Ball; by: Ball | null }
   | { type: 'warn'; x: number; y: number; target: Ball | null }
   | { type: 'crack'; x: number; y: number }
@@ -88,7 +89,7 @@ export class World {
   cracks: { pts: number[]; t: number }[] = [];
   /** chunks that broke off: they drift out to sea, tilt and go under; you ride along if you're on one */
   finds: { x: number; y: number; kind: number; born: number }[] = [];
-  private fs = 1; private findT = 4; private ice0 = 1;
+  private fs = 1; private findT = 4; private ringAt = 20; private ice0 = 1;
   chunks: { cells: number[]; x: number; y: number; dx: number; dy: number; t: number }[] = [];
   private driftX = new Float32Array(N * N); private driftY = new Float32Array(N * N);
   private rs: number; private nid = 1; private respawn: number[] = []; private scanT = 0; private crackT: number;
@@ -117,7 +118,11 @@ export class World {
     for (let i = 0; i < 20; i++) {
       const a = this.frnd() * 6.283, d = Math.sqrt(this.frnd()) * this.reach() * 0.88;
       const px = x ?? W / 2 + Math.cos(a) * d, py = y ?? W / 2 + Math.sin(a) * d;
-      if (this.edgeGap(px, py, 100) >= 100 && !this.finds.some(f => Math.hypot(f.x - px, f.y - py) < 260)) { this.finds.push({ x: px, y: py, kind: Math.floor(this.frnd() * FINDS.length), born: this.time }); return; }
+      if (this.edgeGap(px, py, 100) >= 100 && !this.finds.some(f => Math.hypot(f.x - px, f.y - py) < 260)) {
+        let kind = Math.floor(this.frnd() * FINDS.length);
+        if (kind === RING && (this.time < this.ringAt || this.finds.some(f => f.kind === RING))) kind = Math.floor(this.frnd() * RING); // life rings are rare: one at a time
+        this.finds.push({ x: px, y: py, kind, born: this.time }); return;
+      }
       if (x !== undefined) return;
     }
   }
@@ -131,8 +136,9 @@ export class World {
       const f = this.finds[i], k = this.cellAt(f.x, f.y);
       if (k < 0 || !this.ice[k] || this.sink[k] > 0) { this.finds.splice(i, 1); continue; }
       for (const b of this.balls) {
-        if (!b.alive || b.falling > 0) continue;
+        if (!b.alive || b.falling > 0 || (b.bot && f.kind === RING)) continue; // rivals leave life rings to you
         const r = radiusOf(b.m) + FIND_R * 0.7; if ((b.x - f.x) ** 2 + (b.y - f.y) ** 2 > r * r) continue;
+        if (f.kind === RING) this.ringAt = this.time + 45;
         this.finds.splice(i, 1); this.give(b, f.kind, null); break;
       }
     }
@@ -251,7 +257,7 @@ export class World {
 
   private move(b: Ball, dt: number) {
     if (b.falling > 0) { b.falling -= dt; b.x += (b.vx + b.ix) * dt * 0.3; b.y += (b.vy + b.iy) * dt * 0.3; if (b.falling <= 0) { b.alive = false; if (b.bot) this.respawn.push(this.time + 2 + this.rnd() * 2.5); } return; }
-    const s = topSpeed(b.m) * b.thr * (b.stuck[SLED] ? 1.12 : 1), k = 1 - Math.exp(-GRIP * dt);
+    const s = topSpeed(b.m) * b.thr * (b.stuck[SLED] ? 1.2 : 1), k = 1 - Math.exp(-GRIP * dt);
     b.vx += (b.dx * s - b.vx) * k; b.vy += (b.dy * s - b.vy) * k;
     const f = Math.exp(-SLIDE * dt); b.ix *= f; b.iy *= f;
     { const k = this.cellAt(b.x, b.y); if (k >= 0 && this.sink[k] > 0) { b.x += this.driftX[k] * dt; b.y += this.driftY[k] * dt; } }
@@ -269,13 +275,28 @@ export class World {
         const cx = (i + 0.5) * CELL - b.x, cy = (j + 0.5) * CELL - b.y; if (cx * cx + cy * cy > (r + CELL * 0.5) ** 2) continue;
         const t = this.snow[k] * sweep; this.snow[k] -= t; got += t;
       }
-      if (got) { const g = got * 0.55 * (b.stuck[MITTENS] ? 1.4 : 1); b.m += g; b.snow += g; this.dirty = true; }
+      if (got) { b.m += got * 0.55; b.snow += got * 0.55; this.dirty = true; }
     }
     if (b.m > 40) b.m -= b.m * 0.0045 * (b.m / (b.m + 400)) * dt; // a big ball slowly melts
     if (b.m > b.peak) b.peak = b.m;
     // off the edge?
     if (this.solid(b.x, b.y) || b.safe > 0) b.wet = 0;
-    else if ((b.wet += dt) > 0.4) this.fall(b);
+    else if ((b.wet += dt) > 0.4) { if (!b.stuck[RING] || !this.rescue(b)) this.fall(b); }
+  }
+
+  /** the life ring: spend it to glide back to the nearest good ice */
+  private rescue(b: Ball) {
+    let best = 1e9, tx = 0, ty = 0;
+    for (const need of [110, 60]) {
+      for (const [c, s] of D16) for (let d = CELL; d < Math.min(best, 900); d += CELL) { const x = b.x + c * d, y = b.y + s * d, k = this.cellAt(x, y); if (k >= 0 && this.ice[k] && !(this.sink[k] > 0) && !(this.crack[k] > 0) && this.edgeGap(x, y, need) >= need) { best = d; tx = c * d; ty = s * d; break; } }
+      if (best < 1e9) break;
+    }
+    if (best > 1e8) return false;
+    this.ringAt = this.time + 45;
+    b.stuck[RING] = false; b.wet = 0; b.safe = 2.2; b.vx = b.vy = 0;
+    b.ix = tx * SLIDE; b.iy = ty * SLIDE; // the slide fades just as it gets there
+    this.events.push({ type: 'saved', b, x: b.x, y: b.y });
+    return true;
   }
 
   private fall(b: Ball) {
@@ -303,7 +324,7 @@ export class World {
         if (vn <= 0) continue;
         if (a.safe > 0 || b.safe > 0) { const j2 = vn * 0.5; a.ix -= nx * j2 * wa; a.iy -= ny * j2 * wa; b.ix += nx * j2 * wb; b.iy += ny * j2 * wb; continue; }
         const J = BOUNCE * 1.6 * vn / (1 / a.m + 1 / b.m);
-        const ja = J / a.m * (a.stuck[ANCHOR] ? 0.62 : 1) * (b.stuck[FIR] ? 1.35 : 1), jb = J / b.m * (b.stuck[ANCHOR] ? 0.62 : 1) * (a.stuck[FIR] ? 1.35 : 1);
+        const ja = J / a.m * (a.stuck[ANCHOR] ? 0.5 : 1) * (b.stuck[FIR] ? 1.6 : 1), jb = J / b.m * (b.stuck[ANCHOR] ? 0.5 : 1) * (a.stuck[FIR] ? 1.6 : 1);
         a.ix -= nx * ja; a.iy -= ny * ja; b.ix += nx * jb; b.iy += ny * jb;
         for (const q of [a, b]) { const s = Math.hypot(q.ix, q.iy); if (s > KICK) { q.ix *= KICK / s; q.iy *= KICK / s; } } // even a giant can't launch you across the floe
         a.lastHit = b.id; a.lastHitT = this.time; b.lastHit = a.id; b.lastHitT = this.time;
@@ -473,7 +494,7 @@ export class World {
     for (let k = 0; k < 16; k++) { const kk = this.cellAt(b.x + D16[k][0] * (r + 70), b.y + D16[k][1] * (r + 70)); if (kk >= 0 && this.ice[kk]) sc[k] += this.snow[kk] * 0.7; }
     // a find it hasn't got, close by
     for (const f of this.finds) {
-      if (b.stuck[f.kind]) continue;
+      if (b.stuck[f.kind] || f.kind === RING) continue;
       const dx = f.x - b.x, dy = f.y - b.y, d = Math.hypot(dx, dy) || 1; if (d > 340) continue;
       for (let k = 0; k < 16; k++) sc[k] += 0.8 * (1 - d / 420) * (D16[k][0] * dx + D16[k][1] * dy) / d;
     }

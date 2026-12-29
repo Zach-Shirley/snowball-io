@@ -259,8 +259,8 @@ export class Renderer {
 
   private icons: HTMLCanvasElement[] = [];
   /** a find's picture, drawn once and reused */
-  private icon(k: number) {
-    if (!this.icons[k]) { const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d')!; g.font = '76px system-ui, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(FINDS[k].icon, 48, 52); this.icons[k] = c; }
+  icon(k: number) {
+    if (!this.icons[k]) { const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d')!; if (!FINDS[k].icon) { for (let q = 0; q < 8; q++) { g.strokeStyle = q % 2 ? '#fff' : '#e8413c'; g.lineWidth = 22; g.beginPath(); g.arc(48, 48, 28, q * 0.7854 - 0.39, q * 0.7854 + 0.4); g.stroke(); } g.strokeStyle = '#123049'; g.lineWidth = 4; for (const r of [17, 40]) { g.beginPath(); g.arc(48, 48, r, 0, 7); g.stroke(); } return this.icons[k] = c; } g.font = '76px system-ui, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(FINDS[k].icon, 48, 52); this.icons[k] = c; }
     return this.icons[k];
   }
   /** finds stuck to a ball turn with it: the ones round the back are drawn first, so they peep out from behind */

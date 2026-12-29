@@ -296,7 +296,9 @@ function hud(dt: number) {
 const MARKS = [50, 100, 200, 400, 600, 1000, 1500, 2500];
 const near = (x: number, y: number) => Math.abs(x - R.cam.x) < R.w / R.cam.z && Math.abs(y - R.cam.y) < R.h / R.cam.z;
 /** the four finds, bright once they are stuck to you */
-function paintFinds() { $('finds').innerHTML = FINDS.map((f, i) => `<div class="${me?.stuck[i] ? 'on' : ''}"><i>${f.icon}</i>${f.name}</div>`).join(''); }
+const pics: string[] = [];
+const findPic = (i: number) => pics[i] ??= R.icon(i).toDataURL();
+function paintFinds() { $('finds').innerHTML = FINDS.map((f, i) => `<div class="${me?.stuck[i] ? 'on' : ''}"><img src="${findPic(i)}" alt="">${f.name}</div>`).join(''); }
 function events() {
   for (const e of world.events) {
     if (e.type === 'timeup' || e.type === 'win') {
@@ -308,9 +310,11 @@ function events() {
       const mine = e.a === me || e.b === me;
       if (e.force > 120 && (mine || near(e.x, e.y))) { const v = clamp(e.force / 500, 0.2, 1); if (mine || e.force > 220) sfx.thump(mine ? v : v * 0.4); R.puff(e.x, e.y, mine ? 7 : 4, 90 + e.force * 0.3, 6 + Math.sqrt(Math.max(e.a.m, e.b.m)) * 0.4); }
       if (mine && e.force > 200) { R.shake = Math.min(10, e.force / 60); navigator.vibrate?.(12); }
+    } else if (e.type === 'saved') {
+      R.splash(e.x, e.y, radiusOf(e.b.m)); if (e.b === me) { sfx.splash(0.7); sfx.star(); toast('Splash! Your life ring saved you', 2600); R.text(e.x, e.y - radiusOf(e.b.m), 'SAVED!', '#ffd23f'); navigator.vibrate?.(40); paintFinds(); }
     } else if (e.type === 'stick') {
       const f = FINDS[e.kind];
-      if (e.b === me && me) { sfx.star(); R.text(me.x, me.y - radiusOf(me.m) - 14, `${f.icon} ${f.name}`, '#ffd23f'); toast(e.from ? `${f.icon} You took ${e.from.name}’s ${f.name.toLowerCase()}: ${f.tell}` : `${f.icon} ${f.name}: ${f.tell}`, 2600); paintFinds(); }
+      if (e.b === me && me) { sfx.star(); R.text(me.x, me.y - radiusOf(me.m) - 14, `${f.icon} ${f.name}`.trim(), '#ffd23f'); toast(e.from ? `${f.icon} You took ${e.from.name}’s ${f.name.toLowerCase()}: ${f.tell}` : `${f.icon} ${f.name}: ${f.tell}`.trim(), 2600); paintFinds(); }
     } else if (e.type === 'ram') {
       if (e.b !== me && near(e.b.x, e.b.y)) R.puff(e.b.x - e.b.dx * radiusOf(e.b.m), e.b.y - e.b.dy * radiusOf(e.b.m), 5, 120, 7);
     } else if (e.type === 'fall') {
