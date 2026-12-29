@@ -117,9 +117,9 @@ function start(fixed?: number) {
   tips = games > 4 ? [] : [
     [mode.round ? 0.4 : 4.6, touch ? 'Drag anywhere to roll' : 'Roll with the mouse (or WASD)'],
     [mode.round ? 4 : 9, 'Roll over white snow to grow'],
-    [7.6, 'Roll over things in the ice: they stick, and help until you fall in'],
-    [12, touch ? 'RAM to charge. Shove smaller snowballs into the sea!' : 'Click or Space to RAM. Shove smaller snowballs into the sea!'],
-    [18, 'Red ring = heavier than you. Keep away from the edge near those'],
+    [mode.round ? 7.6 : 12.6, FIND_TIP],
+    [mode.round ? 12 : 16.4, touch ? 'RAM to charge. Shove smaller snowballs into the sea!' : 'Click or Space to RAM. Shove smaller snowballs into the sea!'],
+    [mode.round ? 18 : 20.2, 'Red ring = heavier than you. Keep away from the edge near those'],
   ];
 }
 function over() {
@@ -249,6 +249,7 @@ function aim() {
 }
 
 // ---------- HUD ----------
+const FIND_TIP = 'Roll over things in the ice: they stick, and help until you fall in';
 let tips: [number, string][] = [], toastEnd = 0, boardT = 0, shown = 0, warnEnd = 0;
 function toast(s: string, ms = 3000) { $('toast').textContent = s; $('toast').classList.add('show'); toastEnd = performance.now() + ms; }
 function banner(big: string, small: string) { const b = $('banner'); b.innerHTML = `${big}<small>${small}</small>`; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
@@ -257,7 +258,8 @@ function hud(dt: number) {
   const now = performance.now();
   if (now > toastEnd) $('toast').classList.remove('show');
   $('warnbar').classList.toggle('show', now < warnEnd);
-  if (me && state === 'play' && tips.length && world.time - me.born > tips[0][0]) toast(tips.shift()![1], 3600);
+  if (tips[0]?.[1] === FIND_TIP && me?.stuck.some(Boolean)) tips.shift(); // already found out
+  if (me && state === 'play' && tips.length && world.time - me.born > tips[0][0] && now > toastEnd - 300) toast(tips.shift()![1], 3600); // never over a message still being read
   if (mode.round) { const s = Math.ceil(world.left); $('clock').textContent = clock(s); $('clock').classList.toggle('low', s <= 15); }
   else $('clock').textContent = me ? clock(world.time - me.born) : '';
   if (!me) return;
