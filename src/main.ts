@@ -1,5 +1,5 @@
 import './style.css';
-import { World, LEVELS, MODES, FLOES, COLORS, W, RAM_CD, RAM_MIN, radiusOf, type Ball, type Level, type Mode, type Floe } from './world';
+import { World, LEVELS, MODES, FLOES, COLORS, W, RAM_CD, RAM_MIN, FINDS, radiusOf, type Ball, type Level, type Mode, type Floe } from './world';
 import { Renderer } from './render';
 import { HATS, BADGES, hatIndex, unlockOf } from './meta';
 import { initAudio, setSound, setTense, setPlaying, suspend, sfx, type SoundMode } from './audio';
@@ -111,13 +111,14 @@ function start(fixed?: number) {
   bank = { kos: 0, rams: 0, peak: 0, falls: 0, born: world.time }; backAt = 0; milestone = 0; lastTick = 0; killer = ''; why = ''; hold = 0; topped = 9; shown = 0; state = 'play'; pointer.on = false; timeUp = false; won = false; showdown = false; rivalsLeft = -1; R.hunt = false; $('rivals').hidden = true; runBadges = []; koTimes = []; chased = -1; bestRank = 99; stickEnd();
   R.frame(me.x, me.y, radiusOf(me.m));
   games++; store.set('games', games);
-  show(null); $('hud').hidden = false; $('banner').classList.remove('show'); setTense(false); setPlaying(true); boardT = 0;
+  show(null); $('hud').hidden = false; $('banner').classList.remove('show'); setTense(false); setPlaying(true); boardT = 0; paintFinds();
   topSince = -1; prevTop = null;
   if (!mode.round) setTimeout(() => { if (state === 'play') toast(`Newcomer: the bots leave you alone for ${Math.round(me?.grace ?? 40)} s. Grow fast!`, 3400); }, 900);
   tips = games > 4 ? [] : [
     [mode.round ? 0.4 : 4.6, touch ? 'Drag anywhere to roll' : 'Roll with the mouse (or WASD)'],
     [mode.round ? 4 : 9, 'Roll over white snow to grow'],
-    [10, touch ? 'RAM to charge. Shove smaller snowballs into the sea!' : 'Click or Space to RAM. Shove smaller snowballs into the sea!'],
+    [7.6, 'Roll over things in the ice: they stick, and help until you fall in'],
+    [12, touch ? 'RAM to charge. Shove smaller snowballs into the sea!' : 'Click or Space to RAM. Shove smaller snowballs into the sea!'],
     [18, 'Red ring = heavier than you. Keep away from the edge near those'],
   ];
 }
@@ -140,7 +141,7 @@ function rollBack() {
   if (!me) return;
   bank = { kos: kos(), rams: rams(), peak: peak(), falls: bank.falls + 1, born: bank.born };
   me = world.addPlayer('You', color, hatIndex(hat)); backAt = 0; state = 'play'; shown = 0; topped = 9; chased = -1;
-  R.frame(me.x, me.y, radiusOf(me.m)); toast('Back on the ice! Your knock-offs still count', 2200);
+  paintFinds(); R.frame(me.x, me.y, radiusOf(me.m)); toast('Back on the ice! Your knock-offs still count', 2200);
 }
 function toMenu() { endDaily(); state = 'menu'; me = null; setPlaying(false); $('hud').hidden = true; show('menu'); fresh(); }
 // you can also pause during the Timed roll-back countdown; it waits for you
@@ -294,6 +295,8 @@ function hud(dt: number) {
 // ---------- loop ----------
 const MARKS = [50, 100, 200, 400, 600, 1000, 1500, 2500];
 const near = (x: number, y: number) => Math.abs(x - R.cam.x) < R.w / R.cam.z && Math.abs(y - R.cam.y) < R.h / R.cam.z;
+/** the four finds, bright once they are stuck to you */
+function paintFinds() { $('finds').innerHTML = FINDS.map((f, i) => `<div class="${me?.stuck[i] ? 'on' : ''}"><i>${f.icon}</i>${f.name}</div>`).join(''); }
 function events() {
   for (const e of world.events) {
     if (e.type === 'timeup' || e.type === 'win') {
@@ -305,6 +308,9 @@ function events() {
       const mine = e.a === me || e.b === me;
       if (e.force > 120 && (mine || near(e.x, e.y))) { const v = clamp(e.force / 500, 0.2, 1); if (mine || e.force > 220) sfx.thump(mine ? v : v * 0.4); R.puff(e.x, e.y, mine ? 7 : 4, 90 + e.force * 0.3, 6 + Math.sqrt(Math.max(e.a.m, e.b.m)) * 0.4); }
       if (mine && e.force > 200) { R.shake = Math.min(10, e.force / 60); navigator.vibrate?.(12); }
+    } else if (e.type === 'stick') {
+      const f = FINDS[e.kind];
+      if (e.b === me && me) { sfx.star(); R.text(me.x, me.y - radiusOf(me.m) - 14, `${f.icon} ${f.name}`, '#ffd23f'); toast(e.from ? `${f.icon} You took ${e.from.name}’s ${f.name.toLowerCase()}: ${f.tell}` : `${f.icon} ${f.name}: ${f.tell}`, 2600); paintFinds(); }
     } else if (e.type === 'ram') {
       if (e.b !== me && near(e.b.x, e.b.y)) R.puff(e.b.x - e.b.dx * radiusOf(e.b.m), e.b.y - e.b.dy * radiusOf(e.b.m), 5, 120, 7);
     } else if (e.type === 'fall') {
@@ -314,7 +320,7 @@ function events() {
         sfx.ko(); hold = 0.06; R.text(b.x, b.y - r, `+${Math.round(b.m * 0.3)}`, '#ffd23f'); R.shake = 6; navigator.vibrate?.(25);
         earn('push'); if (b.m > me.m) earn('giant'); if (b === prevTop) earn('topple'); if (kos() >= 10) earn('ten');
         koTimes.push(world.time); koTimes = koTimes.filter(t => world.time - t <= 10); if (koTimes.length >= 3) earn('triple');
-        toast(`You knocked ${b.name} into the sea!`, 1800);
+        if (!world.events.some(q => q.type === 'stick' && q.b === me && q.from)) toast(`You knocked ${b.name} into the sea!`, 1800);
       }
       if (b === me) {
         killer = e.by?.name ?? ''; why = e.by ? `${e.by.name} knocked you into the sea` : (chased >= 0 && world.time - chased < 6) || world.time - brokeNear < 3 ? 'The ice broke under you' : 'You rolled off the edge';

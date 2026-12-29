@@ -15,7 +15,7 @@
   <body>
     <canvas id="scene"></canvas>
     <div id="hud" class="hud" hidden>
-      <div class="lefty"><div class="card stats" id="stats"><div><b id="size">12</b> <small>size</small> <span id="clock" class="round"></span></div><div class="dim"><span id="rank">#1</span> · <span id="kos">0</span> knocked off</div></div><div class="card rivals" id="rivals" hidden></div><div class="btns"><button id="pause" type="button" aria-label="Pause">❚❚</button><button id="mute" type="button" aria-label="Sound"></button></div></div>
+      <div class="lefty"><div class="card stats" id="stats"><div><b id="size">12</b> <small>size</small> <span id="clock" class="round"></span></div><div class="dim"><span id="rank">#1</span> · <span id="kos">0</span> knocked off</div></div><div class="card finds" id="finds"></div><div class="card rivals" id="rivals" hidden></div><div class="btns"><button id="pause" type="button" aria-label="Pause">❚❚</button><button id="mute" type="button" aria-label="Sound"></button></div></div>
       <ol class="card board" id="board"></ol>
       <div class="banner" id="banner"></div>
       <div class="toast" id="toast"></div>
@@ -52,6 +52,7 @@
           <li><b>Snow makes you bigger.</b> White patches are fresh snow; you pick it up as you roll. Bare blue ice has none left (it slowly snows again).</li>
           <li><b>Bigger is heavier:</b> slower, but hard to shove. A <b>red ring</b> marks a snowball heavier than you.</li>
           <li><b>Ram</b> to charge forward and shove. Knock a snowball into the sea and you take a chunk of its snow.</li>
+          <li><b>Things in the ice stick to you:</b> 🛷 Sled rolls faster, ⚓ Anchor is hard to shove, 🌲 Fir tree shoves harder, 🧤 Mittens gather more snow. You lose them if you fall in, and knocking a rival in takes one of theirs.</li>
           <li><b>The floe melts</b> in from the edge, so the fight drifts to the middle.</li>
           <li><b>Heavy snowballs crack the ice.</b> When a crack flashes near you, roll inward: the far side breaks off and sinks. Fast snowballs can hop a fresh crack.</li>
         </ul>

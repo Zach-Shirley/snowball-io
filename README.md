@@ -7,6 +7,7 @@ Roll a snowball across a melting ice floe. Pick up fresh snow to grow, ram small
 - **Grow by rolling.** White patches are fresh snow; you pick it up as you roll and leave bare blue ice behind. Snow slowly falls again.
 - **Weight matters.** Bigger snowballs are slower but much harder to shove. A red ring marks anyone heavier than you.
 - **Ram** to charge forward. Knock a snowball into the sea and some of its snow sticks to you.
+- **Things frozen in the ice stick to you** until you fall in: 🛷 Sled (12% faster), ⚓ Anchor (shoved about a third less), 🌲 Fir tree (shoves about a third harder), 🧤 Mittens (40% more snow). Knock a rival in and you take one of theirs. An arrow points to the nearest one you haven't got.
 - **The floe melts** in from the edge, pushing the fight toward the middle.
 - **The twist: heavy snowballs crack the ice.** Cracks chase the heaviest snowballs near the edge. A crack flashes for a couple of seconds, then opens, and the far side breaks off, drifts out to sea and tips under, taking anyone still on it. Roll inward, or hop it at speed.
 - **Modes:** Timed (3 minutes; fall in and you roll back on; biggest at the bell wins) and Endless (one life; for your first 40 seconds (25 on Hard) the bots leave you alone; the floe shrinks to a core and refreezes).

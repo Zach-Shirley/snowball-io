@@ -1,4 +1,4 @@
-import { World, W, N, CELL, SINK, COLORS, radiusOf, type Ball } from './world';
+import { World, W, N, CELL, SINK, COLORS, FINDS, FIND_R, radiusOf, type Ball } from './world';
 import { HATS } from './meta';
 
 const clamp = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v;
@@ -30,6 +30,8 @@ function ballSprite() {
   return c;
 }
 
+/** where each find sits on the ball */
+const STICK = [[0.7, 0.1, 0.71], [-0.75, 0.3, 0.59], [0.1, -0.9, -0.42], [-0.2, 0.75, -0.63]];
 export class Renderer {
   ctx: CanvasRenderingContext2D; w = 0; h = 0; dpr = 1;
   cam = { x: W / 2, y: W / 2, z: 0.4 }; shake = 0; punch = 0;
@@ -208,6 +210,19 @@ export class Renderer {
     g.restore();
 
 
+    // ---- things frozen in the ice
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    for (const f of world.finds) {
+      if (!on(f.x, f.y, 90)) continue;
+      const have = me?.stuck[f.kind], s = Math.max(FIND_R * 2, 30 / z) * Math.min(1, (t - f.born) * 3 + 0.2);
+      g.globalAlpha = have ? 0.5 : 1;
+      g.fillStyle = 'rgba(120,175,220,.55)'; g.beginPath(); g.ellipse(f.x, f.y + s * 0.12, s * 0.78, s * 0.66, 0, 0, 7); g.fill();
+      if (!have) { g.strokeStyle = '#ffb52e'; g.lineWidth = 3.5 / z; g.beginPath(); g.ellipse(f.x, f.y + s * 0.12, s * (0.84 + 0.07 * Math.sin(t * 4)), s * (0.72 + 0.07 * Math.sin(t * 4)), 0, 0, 7); g.stroke(); }
+      g.drawImage(this.icon(f.kind), f.x - s / 2, f.y - s / 2, s, s);
+      this.label(FINDS[f.kind].name, f.x, f.y + s * 0.8 + 12 / z, 14 / z);
+      g.globalAlpha = 1;
+    }
+
     // ---- snowballs, small first so big ones sit on top
     const list = world.balls.filter(b => b.alive && on(b.x, b.y, radiusOf(b.m) + 60)).sort((a, b) => a.m - b.m);
     const top = world.board[0];
@@ -242,12 +257,40 @@ export class Renderer {
     if (me && me.alive && me.falling <= 0) this.warnings(world, me);
   }
 
+  private icons: HTMLCanvasElement[] = [];
+  /** a find's picture, drawn once and reused */
+  private icon(k: number) {
+    if (!this.icons[k]) { const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d')!; g.font = '76px system-ui, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(FINDS[k].icon, 48, 52); this.icons[k] = c; }
+    return this.icons[k];
+  }
+  /** finds stuck to a ball turn with it: the ones round the back are drawn first, so they peep out from behind */
+  private stuckOn(b: Ball, m: number[], R: number, front: boolean) {
+    for (let i = 0; i < STICK.length; i++) {
+      if (!b.stuck[i]) continue;
+      const v = STICK[i], x = m[0] * v[0] + m[1] * v[1] + m[2] * v[2], y = m[3] * v[0] + m[4] * v[1] + m[5] * v[2], z3 = m[6] * v[0] + m[7] * v[1] + m[8] * v[2];
+      if ((z3 >= 0) !== front) continue;
+      const s = R * (0.82 + 0.14 * z3), g = this.ctx;
+      g.save(); g.translate(b.x + x * R * 1.02, b.y + y * R * 1.02); g.rotate(Math.atan2(y, x) + Math.PI / 2); g.drawImage(this.icon(i), -s / 2, -s / 2, s, s); g.restore();
+    }
+  }
+
   /** arrows at the rim for big balls close by, off screen */
   /** Showdown with few rivals left: point at every one of them, not only the dangerous ones */
   hunt = false;
   private warnings(world: World, me: Ball) {
     const { ctx: g, cam, w, h } = this, m = 22;
     const px = (me.x - cam.x) * cam.z + w / 2, py = (me.y - cam.y) * cam.z + h / 2;
+    // the nearest find you haven't got, when none is in view
+    let near1 = null as null | World['finds'][0], nd = 1500;
+    for (const f of world.finds) { if (me.stuck[f.kind]) continue; const d = Math.hypot(f.x - me.x, f.y - me.y); if (d < nd) { nd = d; near1 = f; } }
+    if (near1) {
+      const dx = (near1.x - me.x) * cam.z, dy = (near1.y - me.y) * cam.z;
+      if (Math.abs(dx) > w / 2 - 10 || Math.abs(dy) > h / 2 - 10) {
+        const a = Math.atan2(dy, dx), q = Math.min(w, h) * 0.33, x = px + Math.cos(a) * q, y = py + Math.sin(a) * q;
+        g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = '#ffb52e'; g.strokeStyle = '#123049'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); g.moveTo(31, 0); g.lineTo(15, -12); g.lineTo(15, 12); g.closePath(); g.fill(); g.stroke(); g.restore();
+        g.fillStyle = '#fff'; g.strokeStyle = '#123049'; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, 17, 0, 7); g.fill(); g.stroke(); g.drawImage(this.icon(near1.kind), x - 13, y - 13, 26, 26);
+      }
+    }
     for (const b of world.balls) {
       const prey = b.m < me.m * 1.15;
       if (b === me || !b.alive || b.falling > 0 || (prey && !this.hunt)) continue;
@@ -281,6 +324,7 @@ export class Renderer {
     const danger = me && b !== me && b.m >= me.m * 1.15;
     if (danger && px > 6) { g.strokeStyle = 'rgba(255,90,78,.85)'; g.lineWidth = 2.6 / z; g.beginPath(); g.arc(b.x, b.y, R + 5 / z, 0, 7); g.stroke(); }
     g.globalAlpha = b.falling > 0 ? fall : 1;
+    if (px > 5) this.stuckOn(b, roll.m, R, false);
     g.drawImage(this.ball, b.x - R, b.y - R, R * 2, R * 2);
     if (px > 5) { // the surface rolls: a packed seam, white clumps, grit and the odd twig
       const m = roll.m, X = (v: [number, number, number] | number[]) => m[0] * v[0] + m[1] * v[1] + m[2] * v[2], Y = (v: [number, number, number] | number[]) => m[3] * v[0] + m[4] * v[1] + m[5] * v[2], Z = (v: [number, number, number] | number[]) => m[6] * v[0] + m[7] * v[1] + m[8] * v[2];
@@ -303,6 +347,7 @@ export class Renderer {
       }
       g.globalAlpha = b.falling > 0 ? fall : 1;
     }
+    if (px > 5) this.stuckOn(b, roll.m, R, true);
     if (b.falling > 0) { g.fillStyle = `rgba(15,59,92,${0.7 * (1 - fall)})`; g.beginPath(); g.arc(b.x, b.y, R, 0, 7); g.fill(); } // going under
     // face: coal eyes and a carrot nose that look where it's heading
     if (px > 9) {

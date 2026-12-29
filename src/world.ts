@@ -21,6 +21,16 @@ export const GRACE = 40; // Endless: bots leave a newcomer alone this long
 const KICK = 780;     // the most knock-back a collision can leave you with
 const BOUNCE = 1.0;   // collisions shove harder than plain physics, so pushes read
 
+/** Things frozen into the floe. Roll over one and it sticks to you, until you fall in the sea. */
+export const FINDS = [
+  { icon: '🛷', name: 'Sled', tell: 'you roll faster' },
+  { icon: '⚓', name: 'Anchor', tell: 'you are hard to shove' },
+  { icon: '🌲', name: 'Fir tree', tell: 'you shove harder' },
+  { icon: '🧤', name: 'Mittens', tell: 'you gather more snow' },
+] as const;
+const SLED = 0, ANCHOR = 1, FIR = 2, MITTENS = 3;
+export const FIND_R = 22; // how big one is on the ice
+
 export interface Level { id: string; name: string; blurb: string; bots: number; skill: [number, number]; seed: [number, number] }
 export const LEVELS: Level[] = [
   { id: 'easy', name: 'Easy', blurb: '20 dozy snowballs. They wander near the edge and rarely ram.', bots: 20, skill: [0, 0.3], seed: [12, 70] },
@@ -45,12 +55,15 @@ export interface Ball {
   dx: number; dy: number; thr: number; alive: boolean; falling: number; wet: number;
   ramCd: number; safe: number; lastHit: number; lastHitT: number; kos: number; peak: number; born: number; snow: number; rams: number;
   think: number; aimx: number; aimy: number;
+  /** which finds are stuck to it, in the order of FINDS */
+  stuck: boolean[];
   /** seconds left in which bots won't hunt you (a newcomer in Endless) */
   grace: number;
 }
 export type Ev =
   | { type: 'hit'; a: Ball; b: Ball; force: number; x: number; y: number }
   | { type: 'ram'; b: Ball }
+  | { type: 'stick'; b: Ball; kind: number; from: Ball | null }
   | { type: 'fall'; b: Ball; by: Ball | null }
   | { type: 'warn'; x: number; y: number; target: Ball | null }
   | { type: 'crack'; x: number; y: number }
@@ -74,6 +87,8 @@ export class World {
   /** cracks you can see: a jagged line, and seconds until it opens (negative once open, for a moment) */
   cracks: { pts: number[]; t: number }[] = [];
   /** chunks that broke off: they drift out to sea, tilt and go under; you ride along if you're on one */
+  finds: { x: number; y: number; kind: number; born: number }[] = [];
+  private fs = 1; private findT = 4; private ice0 = 1;
   chunks: { cells: number[]; x: number; y: number; dx: number; dy: number; t: number }[] = [];
   private driftX = new Float32Array(N * N); private driftY = new Float32Array(N * N);
   private rs: number; private nid = 1; private respawn: number[] = []; private scanT = 0; private crackT: number;
@@ -92,6 +107,36 @@ export class World {
     const n = map.id === 'lagoon' ? Math.round(level.bots * (level.id === 'hard' ? 0.6 : 0.7)) : level.bots; // two coasts: fewer snowballs fit
     for (let i = 0; i < n; i++) { const k = Math.pow(this.rnd(), 2); this.addBot(level.seed[0] + (level.seed[1] - level.seed[0]) * k); }
     this.count(); this.board = this.ranked();
+    this.fs = (this.rs ^ 0x51ed270b) >>> 0 || 1; this.ice0 = Math.max(1, this.iceCells);
+    for (let i = 0; i < 12; i++) this.layFind();
+  }
+
+  /** finds have their own random numbers */
+  private frnd() { this.fs = (Math.imul(this.fs, 1664525) + 1013904223) >>> 0; return this.fs / 4294967296; }
+  private layFind(x?: number, y?: number) {
+    for (let i = 0; i < 20; i++) {
+      const a = this.frnd() * 6.283, d = Math.sqrt(this.frnd()) * this.reach() * 0.88;
+      const px = x ?? W / 2 + Math.cos(a) * d, py = y ?? W / 2 + Math.sin(a) * d;
+      if (this.edgeGap(px, py, 100) >= 100 && !this.finds.some(f => Math.hypot(f.x - px, f.y - py) < 260)) { this.finds.push({ x: px, y: py, kind: Math.floor(this.frnd() * FINDS.length), born: this.time }); return; }
+      if (x !== undefined) return;
+    }
+  }
+  private give(b: Ball, kind: number, from: Ball | null) {
+    if (b.stuck[kind]) b.m += 8; else b.stuck[kind] = true; // a second one is just snow
+    this.events.push({ type: 'stick', b, kind, from });
+  }
+  /** finds go under with their ice, stick to whoever rolls over them, and new ones turn up while there is room */
+  private updateFinds(dt: number) {
+    for (let i = this.finds.length - 1; i >= 0; i--) {
+      const f = this.finds[i], k = this.cellAt(f.x, f.y);
+      if (k < 0 || !this.ice[k] || this.sink[k] > 0) { this.finds.splice(i, 1); continue; }
+      for (const b of this.balls) {
+        if (!b.alive || b.falling > 0) continue;
+        const r = radiusOf(b.m) + FIND_R * 0.7; if ((b.x - f.x) ** 2 + (b.y - f.y) ** 2 > r * r) continue;
+        this.finds.splice(i, 1); this.give(b, f.kind, null); break;
+      }
+    }
+    if ((this.findT -= dt) <= 0) { this.findT = 4; if (this.finds.length < 2 + 10 * this.iceCells / this.ice0) this.layFind(); }
   }
 
   /** which way is safest, and how far from it (0..1): the middle of the floe, or on the Lagoon the middle of the ring or the island */
@@ -156,11 +201,16 @@ export class World {
     const b: Ball = {
       id: this.nid++, name: 'You', color: 0, hat: 0, bot: false, skill: 0.5, x, y, vx: 0, vy: 0, ix: 0, iy: 0, m: START,
       dx: Math.cos(a), dy: Math.sin(a), thr: 0, alive: true, falling: 0, wet: 0, ramCd: 0, safe: 0, lastHit: 0, lastHitT: -9,
-      kos: 0, peak: START, born: this.time, snow: 0, rams: 0, think: this.rnd() * 0.3, aimx: x, aimy: y, grace: 0, ...p,
+      kos: 0, peak: START, born: this.time, snow: 0, rams: 0, think: this.rnd() * 0.3, aimx: x, aimy: y, grace: 0, stuck: [false, false, false, false], ...p,
     };
     b.peak = b.m; this.balls.push(b); return b;
   }
-  addPlayer(name: string, color: number, hat = 0) { const b = this.add({ name: name || 'You', color, hat, safe: 3, grace: this.mode.round ? 0 : this.level.id === 'hard' ? GRACE - 15 : GRACE }); this.board = this.ranked(); return b; }
+  addPlayer(name: string, color: number, hat = 0) { const b = this.add({ name: name || 'You', color, hat, safe: 3, grace: this.mode.round ? 0 : this.level.id === 'hard' ? GRACE - 15 : GRACE }); this.findNear(b); this.board = this.ranked(); return b; }
+  /** one find a short roll inward from a new arrival, so there is something to go for at once */
+  private findNear(b: Ball) {
+    const [a] = this.home(b);
+    for (const o of [0, 0.7, -0.7, 1.5, -1.5, 3]) { const n = this.finds.length; this.layFind(b.x + Math.cos(a + o) * 270, b.y + Math.sin(a + o) * 270); if (this.finds.length > n) return; }
+  }
   addBot(m: number) {
     const used = new Set(this.balls.filter(b => b.alive).map(b => b.name)), free = NAMES.filter(n => !used.has(n));
     const [lo, hi] = this.level.skill;
@@ -188,6 +238,7 @@ export class World {
     for (const b of this.balls) if (b.alive) this.move(b, dt);
     this.collide();
     this.floe(dt);
+    this.updateFinds(dt);
     for (let i = this.respawn.length - 1; i >= 0; i--) if (this.time >= this.respawn[i]) {
       this.respawn.splice(i, 1);
       if (!this.mode.round || this.left > 45) this.addBot(12 + this.rnd() * 18);
@@ -200,7 +251,7 @@ export class World {
 
   private move(b: Ball, dt: number) {
     if (b.falling > 0) { b.falling -= dt; b.x += (b.vx + b.ix) * dt * 0.3; b.y += (b.vy + b.iy) * dt * 0.3; if (b.falling <= 0) { b.alive = false; if (b.bot) this.respawn.push(this.time + 2 + this.rnd() * 2.5); } return; }
-    const s = topSpeed(b.m) * b.thr, k = 1 - Math.exp(-GRIP * dt);
+    const s = topSpeed(b.m) * b.thr * (b.stuck[SLED] ? 1.12 : 1), k = 1 - Math.exp(-GRIP * dt);
     b.vx += (b.dx * s - b.vx) * k; b.vy += (b.dy * s - b.vy) * k;
     const f = Math.exp(-SLIDE * dt); b.ix *= f; b.iy *= f;
     { const k = this.cellAt(b.x, b.y); if (k >= 0 && this.sink[k] > 0) { b.x += this.driftX[k] * dt; b.y += this.driftY[k] * dt; } }
@@ -218,7 +269,7 @@ export class World {
         const cx = (i + 0.5) * CELL - b.x, cy = (j + 0.5) * CELL - b.y; if (cx * cx + cy * cy > (r + CELL * 0.5) ** 2) continue;
         const t = this.snow[k] * sweep; this.snow[k] -= t; got += t;
       }
-      if (got) { b.m += got * 0.55; b.snow += got * 0.55; this.dirty = true; }
+      if (got) { const g = got * 0.55 * (b.stuck[MITTENS] ? 1.4 : 1); b.m += g; b.snow += g; this.dirty = true; }
     }
     if (b.m > 40) b.m -= b.m * 0.0045 * (b.m / (b.m + 400)) * dt; // a big ball slowly melts
     if (b.m > b.peak) b.peak = b.m;
@@ -231,6 +282,7 @@ export class World {
     b.falling = 0.8;
     const by = this.time - b.lastHitT < 4 ? this.balls.find(o => o.id === b.lastHit && o.alive && o.falling <= 0) ?? null : null;
     if (by) { by.kos++; by.m += b.m * 0.3; } // the snow you knocked in partly sticks to you
+    if (by) { const k = b.stuck.findIndex((s, i) => s && !by.stuck[i]); if (k >= 0) this.give(by, k, b); } // and one of its finds
     this.events.push({ type: 'fall', b, by });
   }
 
@@ -251,7 +303,8 @@ export class World {
         if (vn <= 0) continue;
         if (a.safe > 0 || b.safe > 0) { const j2 = vn * 0.5; a.ix -= nx * j2 * wa; a.iy -= ny * j2 * wa; b.ix += nx * j2 * wb; b.iy += ny * j2 * wb; continue; }
         const J = BOUNCE * 1.6 * vn / (1 / a.m + 1 / b.m);
-        a.ix -= nx * J / a.m; a.iy -= ny * J / a.m; b.ix += nx * J / b.m; b.iy += ny * J / b.m;
+        const ja = J / a.m * (a.stuck[ANCHOR] ? 0.62 : 1) * (b.stuck[FIR] ? 1.35 : 1), jb = J / b.m * (b.stuck[ANCHOR] ? 0.62 : 1) * (a.stuck[FIR] ? 1.35 : 1);
+        a.ix -= nx * ja; a.iy -= ny * ja; b.ix += nx * jb; b.iy += ny * jb;
         for (const q of [a, b]) { const s = Math.hypot(q.ix, q.iy); if (s > KICK) { q.ix *= KICK / s; q.iy *= KICK / s; } } // even a giant can't launch you across the floe
         a.lastHit = b.id; a.lastHitT = this.time; b.lastHit = a.id; b.lastHitT = this.time;
         if (vn > 160) { // hard knocks chip snow off both
@@ -418,6 +471,12 @@ export class World {
     }
     // snow
     for (let k = 0; k < 16; k++) { const kk = this.cellAt(b.x + D16[k][0] * (r + 70), b.y + D16[k][1] * (r + 70)); if (kk >= 0 && this.ice[kk]) sc[k] += this.snow[kk] * 0.7; }
+    // a find it hasn't got, close by
+    for (const f of this.finds) {
+      if (b.stuck[f.kind]) continue;
+      const dx = f.x - b.x, dy = f.y - b.y, d = Math.hypot(dx, dy) || 1; if (d > 340) continue;
+      for (let k = 0; k < 16; k++) sc[k] += 0.8 * (1 - d / 420) * (D16[k][0] * dx + D16[k][1] * dy) / d;
+    }
     // a little pull to the middle, more for big balls (they have more to lose), and some wobble
     const [to, dc] = this.home(b);
     let best = 0, bs = -1e9;
