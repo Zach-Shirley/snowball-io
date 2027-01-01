@@ -28,18 +28,37 @@
     <section class="overlay" id="menu">
       <div class="panel">
         <h1>Snowball<em>.io</em></h1>
-        <p class="tag">Roll over fresh snow to grow. Ram smaller snowballs into the sea. The floe melts inward, and <b>heavy snowballs crack the ice</b>.</p>
-        <div class="look"><canvas id="preview" width="120" height="120"></canvas><div class="colors" id="colors" role="group" aria-label="Scarf colour"></div></div>
+        <p class="tag">Roll up snow to grow. Ram smaller snowballs into the sea.</p>
+        <button class="mine" id="look-btn" type="button" aria-label="Change your snowball's look"><canvas id="preview" width="260" height="260"></canvas><span><i aria-hidden="true">✎</i> Change look</span></button>
+        <div class="go">
+          <button class="btn primary" id="play" type="button">Play</button>
+          <button class="btn pick" id="setup-btn" type="button"></button>
+          <button class="btn daily" id="daily" type="button"></button>
+          <div class="row"><button class="btn slim" id="how-btn" type="button">How to play</button><button class="btn slim" id="badges-btn" type="button">Badges</button></div>
+          <div class="row"><button class="btn slim" id="sound-btn" type="button"></button><button class="btn slim fs-btn" type="button" hidden>⛶ Full screen</button></div>
+          <p class="best" id="best"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="overlay" id="look" hidden>
+      <div class="panel">
+        <h2>Your snowball</h2>
+        <canvas id="preview2" width="260" height="260"></canvas>
+        <div class="colors" id="colors" role="group" aria-label="Scarf colour"></div>
         <div class="hats" id="hats" role="group" aria-label="Your hat"></div>
-        <div class="seg two" id="modes" role="group" aria-label="Mode"></div>
-        <div class="seg" id="levels" role="group" aria-label="Difficulty"></div>
-        <div class="seg two" id="floes" role="group" aria-label="Map"></div>
-        <p class="blurb" id="blurb"></p>
-        <button class="btn primary" id="play" type="button">Play</button>
-        <button class="btn daily" id="daily" type="button"></button>
-        <div class="row"><button class="btn" id="how-btn" type="button">How to play</button><button class="btn" id="badges-btn" type="button">Badges</button></div>
-        <div class="row"><button class="btn slim" id="sound-btn" type="button"></button><button class="btn slim fs-btn" type="button" hidden>⛶ Full screen</button></div>
-        <p class="best" id="best"></p>
+        <p class="note" id="hat-note" aria-live="polite"></p>
+        <button class="btn primary" id="look-close" type="button">Done</button>
+      </div>
+    </section>
+
+    <section class="overlay" id="setup" hidden>
+      <div class="panel wide">
+        <h2>Choose a game</h2>
+        <div class="opts" id="modes" role="group" aria-label="Mode"></div>
+        <div class="opts three" id="levels" role="group" aria-label="Difficulty"></div>
+        <div class="opts" id="floes" role="group" aria-label="Map"></div>
+        <div class="row"><button class="btn" id="setup-close" type="button">Back</button><button class="btn primary" id="setup-play" type="button">Play</button></div>
       </div>
     </section>
 

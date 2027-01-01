@@ -31,22 +31,22 @@ export const FINDS = [
 const SLED = 0, ANCHOR = 1, FIR = 2, RING = 3;
 export const FIND_R = 22; // how big one is on the ice
 
-export interface Level { id: string; name: string; blurb: string; bots: number; skill: [number, number]; seed: [number, number] }
+export interface Level { id: string; name: string; short: string; bots: number; skill: [number, number]; seed: [number, number] }
 export const LEVELS: Level[] = [
-  { id: 'easy', name: 'Easy', blurb: '20 dozy snowballs. They wander near the edge and rarely ram.', bots: 20, skill: [0, 0.3], seed: [12, 70] },
-  { id: 'normal', name: 'Normal', blurb: '30 snowballs that line up shoves, ram, and keep off thin ice.', bots: 30, skill: [0.3, 0.62], seed: [12, 110] },
-  { id: 'hard', name: 'Hard', blurb: '40 sharp snowballs. They herd you toward the water and read the cracks.', bots: 40, skill: [0.5, 0.86], seed: [12, 130] },
+  { id: 'easy', name: 'Easy', short: '20 sleepy rivals', bots: 20, skill: [0, 0.3], seed: [12, 70] },
+  { id: 'normal', name: 'Normal', short: '30 rivals that ram', bots: 30, skill: [0.3, 0.62], seed: [12, 110] },
+  { id: 'hard', name: 'Hard', short: '40 clever rivals', bots: 40, skill: [0.5, 0.86], seed: [12, 130] },
 ];
-export interface Mode { id: string; name: string; blurb: string; round: number }
+export interface Mode { id: string; name: string; short: string; round: number }
 export const MODES: Mode[] = [
-  { id: 'timed', name: 'Timed', blurb: 'Three minutes. Fall in and you roll back on, small again. The floe melts in toward a showdown; biggest at the bell wins.', round: ROUND },
-  { id: 'endless', name: 'Endless', blurb: 'One life, no clock. Bots leave you alone at first (40 s, or 25 on Hard). The floe shrinks to a core and refreezes, and the ice keeps cracking.', round: 0 },
+  { id: 'timed', name: 'Timed', short: '3 minutes. Fall in and you roll back on. Biggest at the bell wins.', round: ROUND },
+  { id: 'endless', name: 'Endless', short: 'One life, no clock. The ice keeps cracking.', round: 0 },
 ];
 
-export interface Floe { id: string; name: string; blurb: string }
+export interface Floe { id: string; name: string; short: string }
 export const FLOES: Floe[] = [
-  { id: 'floe', name: 'Floe', blurb: 'One big round floe.' },
-  { id: 'lagoon', name: 'Lagoon', blurb: 'A ring of ice round open water, with an island in the middle joined by three narrow bridges. Fewer snowballs, two coasts.' },
+  { id: 'floe', name: 'Floe', short: 'One big round floe.' },
+  { id: 'lagoon', name: 'Lagoon', short: 'A ring of ice with an island. Fewer rivals.' },
 ];
 
 export interface Ball {

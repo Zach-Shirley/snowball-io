@@ -49,16 +49,30 @@ const fmt = (n: number) => Math.floor(n).toLocaleString('en-US');
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 // ---------- menu ----------
+// small pictures for the game choices: a clock, a heart for one life, one to three rivals, and the two maps from above
+const pic = (inner: string) => `<svg viewBox="0 0 40 40" aria-hidden="true">${inner}</svg>`;
+const ballAt = (x: number, y: number, r: number, c: string) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="#0f2c48" stroke-width="2"/><path d="M${x - r * .7} ${y + r * .45}q${r * .7} ${r * .5} ${r * 1.4} 0" stroke="${c}" stroke-width="2.6" fill="none"/>`;
+const SEA = '<circle cx="20" cy="20" r="18" fill="#1f5d8c"/>', ICE = 'fill="#eaf6fd" stroke="#0f2c48" stroke-width="1.6"';
+const PICS: Record<string, string> = {
+  timed: pic('<circle cx="20" cy="22" r="14" fill="#fff" stroke="#0f2c48" stroke-width="3"/><path d="M20 14v8l6 4M16 4h8" stroke="#0f2c48" stroke-width="3" fill="none" stroke-linecap="round"/>'),
+  endless: pic('<path d="M20 34C4 23 6 9 14 9c4 0 6 4 6 5 0-1 2-5 6-5 8 0 10 14-6 25z" fill="#e5484d" stroke="#0f2c48" stroke-width="3" stroke-linejoin="round"/>'),
+  easy: pic(ballAt(20, 21, 9, '#2f9e5b')),
+  normal: pic(ballAt(12, 17, 8, '#e08a1e') + ballAt(26, 25, 9, '#e08a1e')),
+  hard: pic(ballAt(11, 15, 7.5, '#d4373c') + ballAt(29, 15, 7.5, '#d4373c') + ballAt(20, 27, 9, '#d4373c')),
+  floe: pic(`${SEA}<circle cx="20" cy="20" r="13" ${ICE}/>`),
+  lagoon: pic(`${SEA}<circle cx="20" cy="20" r="15" ${ICE}/><circle cx="20" cy="20" r="9" fill="#1f5d8c" stroke="#0f2c48" stroke-width="1.2"/><path d="M20 20V9M20 20l-9 6M20 20l9 6" stroke="#eaf6fd" stroke-width="3"/><circle cx="20" cy="20" r="4.5" ${ICE}/>`),
+};
 function menu() {
   $('colors').innerHTML = COLORS.map((c, i) => `<button type="button" style="--c:${c}" class="${i === color ? 'on' : ''}" aria-label="Scarf colour ${i + 1}" aria-pressed="${i === color}" data-i="${i}"><i></i></button>`).join('');
   $('hats').innerHTML = HATS.map((h, i) => { const u = unlockOf(h.id), ok = owned(h.id);
     return `<button type="button" class="${h.id === hat ? 'on' : ''}${ok ? '' : ' locked'}" data-h="${h.id}" aria-pressed="${h.id === hat}" title="${ok ? h.name : `${h.name}: earn the “${u?.name}” badge`}"><canvas width="64" height="64" data-k="${i}"></canvas>${ok ? '' : '<b aria-hidden="true">🔒</b>'}<span>${h.name}</span></button>`; }).join('');
   for (const cv of $('hats').querySelectorAll('canvas')) R.swatch(cv as HTMLCanvasElement, color, +(cv as HTMLElement).dataset.k!);
-  R.swatch($<HTMLCanvasElement>('preview'), color, hatIndex(hat));
-  $('modes').innerHTML = MODES.map(m => `<button type="button" class="${m === mode ? 'on' : ''}" aria-pressed="${m === mode}" data-m="${m.id}">${m.name}</button>`).join('');
-  $('levels').innerHTML = LEVELS.map(l => `<button type="button" class="${l === level ? 'on' : ''}" aria-pressed="${l === level}" data-l="${l.id}">${l.name}</button>`).join('');
-  $('floes').innerHTML = FLOES.map(f => `<button type="button" class="${f === floe ? 'on' : ''}" aria-pressed="${f === floe}" data-f="${f.id}">${f.name}</button>`).join('');
-  $('blurb').innerHTML = `<b>${mode.name}:</b> ${mode.blurb}<br><b>${level.name}:</b> ${level.blurb}<br><b>${floe.name}:</b> ${floe.blurb}`;
+  for (const id of ['preview', 'preview2']) R.swatch($<HTMLCanvasElement>(id), color, hatIndex(hat));
+  const opt = (on: boolean, key: string, id: string, pic: string, name: string, line: string) => `<button type="button" class="${on ? 'on' : ''}" aria-pressed="${on}" data-${key}="${id}">${pic}<b>${name}</b><small>${line}</small></button>`;
+  $('modes').innerHTML = MODES.map(m => opt(m === mode, 'm', m.id, PICS[m.id], m.name, m.short)).join('');
+  $('levels').innerHTML = LEVELS.map(l => opt(l === level, 'l', l.id, PICS[l.id], l.name, l.short)).join('');
+  $('floes').innerHTML = FLOES.map(f => opt(f === floe, 'f', f.id, PICS[f.id], f.name, f.short)).join('');
+  $('setup-btn').innerHTML = `<span class="pics">${PICS[mode.id]}${PICS[level.id]}${PICS[floe.id]}</span><span><b>${mode.name} · ${level.name} · ${floe.name}</b><small>Change game</small></span>`;
   const b = best[bestKey()];
   $('best').textContent = b ? `Your best on ${label()}: ${fmt(b)}` : '';
   const d = today(), db = best[`daily:${d}`];
@@ -69,7 +83,7 @@ const fresh = () => { world = new World(level, seed(), mode, floe); R.reset(); m
 $('floes').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (b) { floe = FLOES.find(f => f.id === b.dataset.f)!; store.set('map', floe.id); fresh(); } };
 $('colors').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (b) { color = +b.dataset.i!; store.set('color', color); menu(); } };
 $('hats').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; const id = b.dataset.h!;
-  if (owned(id)) { hat = id; store.set('hat', hat); menu(); } else { const u = unlockOf(id); $('best').textContent = `${HATS[hatIndex(id)].name}: earn “${u?.name}” (${u?.desc.replace(/\.$/, '')})`; } };
+  if (owned(id)) { hat = id; store.set('hat', hat); menu(); $('hat-note').textContent = ''; } else { const u = unlockOf(id); $('hat-note').innerHTML = `🔒 <b>${HATS[hatIndex(id)].name}:</b> ${u?.desc}`; } };
 $('modes').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (b) { mode = MODES.find(m => m.id === b.dataset.m)!; store.set('mode', mode.id); fresh(); } };
 $('levels').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (b) { level = LEVELS.find(l => l.id === b.dataset.l)!; store.set('level', level.id); fresh(); } };
 const ICON = (on: boolean) => `<svg class="ic" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/>${on ? '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'}</svg>`;
@@ -80,6 +94,10 @@ $('sound-btn').onclick = cycle; $('p-sound').onclick = cycle;
 $('mute').onclick = () => { chooseSound(sound === 'off' ? 'all' : 'off'); toast(sound === 'off' ? 'Sound off' : 'Sound on', 1200); $('mute').blur(); };
 $('how-btn').onclick = () => show('how');
 $('how-close').onclick = () => show('menu');
+$('look-btn').onclick = () => { $('hat-note').textContent = HATS.every(h => owned(h.id)) ? '' : 'Tap a locked hat to see how to earn it.'; show('look'); };
+$('look-close').onclick = () => show('menu');
+$('setup-btn').onclick = () => show('setup');
+$('setup-close').onclick = () => show('menu');
 $('badges-btn').onclick = () => { book(); show('book'); };
 $('book-close').onclick = () => show(me && state === 'over' ? 'over' : 'menu');
 $('o-badges').onclick = () => { book(); show('book'); };
@@ -91,7 +109,7 @@ function book() {
     return `<li class="${on ? 'got' : ''}"><i>${s.icon}</i><div><b>${s.name}</b><span>${s.desc}</span>${h ? `<em>${on ? 'Unlocked' : 'Unlocks'}: ${h}</em>` : ''}</div></li>`; }).join('');
 }
 
-function show(id: string | null) { for (const o of ['menu', 'how', 'over', 'paused', 'book']) $(o).hidden = o !== id; }
+function show(id: string | null) { for (const o of ['menu', 'look', 'setup', 'how', 'over', 'paused', 'book']) $(o).hidden = o !== id; }
 function startDaily() {
   if (state === 'play' || state === 'paused') return;
   if (!daily) saved = { mode, level, floe };
@@ -132,7 +150,8 @@ function over() {
   $('o-kos').textContent = '' + kos(); $('o-rams').textContent = '' + rams();
   $('o-time').textContent = clock(world.time - bank.born);
   $('o-best').textContent = rec ? (old ? `New best on ${label()}! It was ${fmt(old)}.` : `Your first score on ${label()}!`) : `Best on ${label()}: ${fmt(old)}`;
-  $('o-new').innerHTML = runBadges.map(id => { const s = BADGES.find(q => q.id === id)!; return `<li><i>${s.icon}</i>${s.name}</li>`; }).join('');
+  $('o-new').innerHTML = runBadges.map(id => { const s = BADGES.find(q => q.id === id)!; return `<li><i>${s.icon}</i>${s.name}</li>`; }).join('') + runBadges.map(id => BADGES.find(q => q.id === id)!.hat).filter(h => h && h !== hat).map(h => `<li><button type="button" data-wear="${h}"><canvas width="72" height="72"></canvas>Wear the ${HATS[hatIndex(h!)].name.toLowerCase()}</button></li>`).join('');
+  for (const b of $('o-new').querySelectorAll<HTMLElement>('[data-wear]')) { R.swatch(b.firstElementChild as HTMLCanvasElement, color, hatIndex(b.dataset.wear!)); b.onclick = () => { hat = b.dataset.wear!; store.set('hat', hat); menu(); for (const o of $('o-new').querySelectorAll<HTMLElement>('[data-wear]')) o.classList.toggle('on', o === b); }; }
   $('o-new').hidden = !runBadges.length;
   $('hud').hidden = true; show('over'); setPlaying(false); if (rec && old) sfx.star();
 }
@@ -148,7 +167,7 @@ function toMenu() { endDaily(); state = 'menu'; me = null; setPlaying(false); $(
 let pausedFrom: 'play' | 'dying' = 'play', backLeft = 0;
 function pause() { if (state !== 'play' && !(state === 'dying' && backAt && !timeUp)) return; pausedFrom = state; if (state === 'dying') backLeft = Math.max(0, backAt - performance.now()); state = 'paused'; setPlaying(false); stickEnd(); keys.clear(); show('paused'); }
 function resume() { if (state !== 'paused') return; state = pausedFrom; if (state === 'dying') { backAt = performance.now() + Math.max(backLeft, 800); show(null); setPlaying(true); last = performance.now(); return; } initAudio(); setPlaying(true); show(null); last = performance.now(); (document.activeElement as HTMLElement | null)?.blur(); }
-$('play').onclick = () => { endDaily(); start(); }; $('daily').onclick = startDaily; $('again').onclick = () => start(); $('to-menu').onclick = toMenu; $('pause').onclick = pause; $('resume').onclick = resume;
+$('play').onclick = $('setup-play').onclick = () => { endDaily(); start(); }; $('daily').onclick = startDaily; $('again').onclick = () => start(); $('to-menu').onclick = toMenu; $('pause').onclick = pause; $('resume').onclick = resume;
 $('quit').onclick = () => { if (state === 'paused' && me) { if (pausedFrom !== 'dying') why = 'You stepped off the ice'; backAt = 0; me.alive = false; world.balls = world.balls.filter(b => b !== me); over(); } };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); suspend(document.hidden); });
 // on a computer, a game pauses when the window loses focus or the cursor leaves it (say, onto another monitor)
@@ -232,8 +251,8 @@ addEventListener('keydown', e => {
     if (/^(Arrow|Key[WASD]$)/.test(e.code)) { keys.add(e.code); pointer.on = false; }
   } else if (state === 'dying') { if (e.code === 'KeyP' || e.code === 'Escape') pause();
   } else if (state === 'paused') { if (e.code === 'KeyP' || e.code === 'Escape') resume(); }
-  else if (e.code === 'Escape' && (!$('how').hidden || !$('book').hidden)) $('book-close').click();
-  else if ((e.code === 'Enter' || e.code === 'Space') && !e.repeat && !onButton && $('how').hidden && $('book').hidden) { e.preventDefault(); start(); }
+  else if (e.code === 'Escape' && ['how', 'book', 'look', 'setup'].some(id => !$(id).hidden)) $('book-close').click();
+  else if ((e.code === 'Enter' || e.code === 'Space') && !e.repeat && !onButton && $('how').hidden && $('book').hidden && $('look').hidden) { e.preventDefault(); start(); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
 

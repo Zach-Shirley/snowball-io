@@ -14,7 +14,8 @@ Roll a snowball across a melting ice floe. Pick up fresh snow to grow, ram small
 - **Difficulty:** Easy (20 bots), Normal (30), Hard (40).
 - **Maps:** Floe (one round floe) and Lagoon (a ring of ice round open water, with an island joined by three narrow bridges).
 - **Daily:** one seeded Timed round per day, the same floe and bots for everyone, with its own best.
-- **20 badges**, 11 of which unlock hats. Your scarf colour is yours to pick.
+- **20 badges**, 11 of which unlock hats. Your scarf colour is yours to pick. Earn a hat and the end card lets you put it on there and then.
+- **A short start card:** your snowball, Play, and one line that says which game it starts. Colours and hats open on their own card, and so do the mode, rivals and map, each with a picture.
 
 Controls: mouse or WASD to roll, click or Space to ram, P to pause, M to mute. On a phone, drag anywhere to roll and tap RAM (or tap with a second finger).
 

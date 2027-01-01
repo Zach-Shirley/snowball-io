@@ -62,22 +62,16 @@ svg.ic { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-wid
 h1 { margin: 0; font-size: 46px; font-weight: 900; letter-spacing: -1.5px; line-height: 1; } h1 em { font-style: normal; color: var(--blue); }
 h2 { margin: 0 0 12px; font-size: 27px; font-weight: 900; }
 .tag { margin: 8px 0 10px; line-height: 1.4; }
-.look { display: flex; align-items: center; gap: 8px; }
-#preview { width: 84px; height: 84px; flex: none; border-radius: 50%; background: radial-gradient(circle at 50% 70%, #cfe9fa, #8cc6ec); border: 2px solid var(--line); }
 .colors { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); }
 .colors button { height: 38px; border: 0; padding: 0; background: none; display: grid; place-items: center; }
 .colors button i { width: 26px; height: 26px; border-radius: 50%; background: var(--c); border: 2px solid var(--line); }
 .colors button.on i { box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--line); }
-.hats { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 6px; margin: 4px -4px 2px; scrollbar-width: thin; touch-action: pan-x; }
 .hats button { position: relative; flex: none; width: 58px; border: 0; background: none; padding: 2px 0; display: grid; justify-items: center; gap: 1px; border-radius: 12px; }
 .hats canvas { width: 42px; height: 42px; }
 .hats span { font-size: 10px; font-weight: 700; color: var(--dim); white-space: nowrap; }
 .hats button.on { background: rgba(31, 134, 209, .12); box-shadow: inset 0 0 0 2px var(--line); } .hats button.on span { color: var(--ink); }
-.hats .locked canvas { filter: grayscale(1) opacity(.4); }
-.hats b { position: absolute; top: 12px; left: 0; right: 0; font-size: 15px; }
-.seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 3px solid var(--line); border-radius: 14px; overflow: hidden; margin-top: 8px; } .seg.two { grid-template-columns: repeat(2, 1fr); }
-.seg button { border: 0; background: none; height: 44px; font-weight: 800; } .seg button + button { border-left: 3px solid var(--line); } .seg button.on { background: var(--ink); color: #fff; }
-.blurb { margin: 7px 0 12px; font-size: 13px; color: var(--dim); min-height: 2.6em; }
+.hats .locked canvas { filter: opacity(.6); }
+.hats b { position: absolute; top: 26px; left: calc(50% + 7px); font-size: 13px; }
 .btn { display: block; width: 100%; min-height: 46px; margin-top: 8px; padding: 0 10px; border-radius: 15px; border: 3px solid var(--line); background: #fff; font-weight: 800; }
 .btn.slim { min-height: 38px; font-size: 14px; }
 .btn.primary { min-height: 58px; font-size: 21px; background: var(--blue); color: #fff; box-shadow: 0 4px 0 var(--line); margin-bottom: 4px; } .btn.primary:active { transform: translateY(4px); box-shadow: none; }
@@ -104,13 +98,34 @@ h2 { margin: 0 0 12px; font-size: 27px; font-weight: 900; }
   .board { width: 122px; font-size: 11.5px; padding: 5px 7px; } .board .sc { font-size: 11px; } .board .n { min-width: 13px; } .board li { gap: 4px; }
   .toast { top: 226px; }
   .stats { padding: 5px 9px; } .stats b { font-size: 21px; } .stats .dim { font-size: 11px; }
-  #preview { width: 70px; height: 70px; }
 }
 @media (max-height: 560px) { h1 { font-size: 32px; } .tag { margin: 4px 0 6px; font-size: 14px; } .banner { top: 18%; } }
 @media (min-width: 561px) { #map { width: 124px; height: 124px; } .toast { top: 100px; } }
 @media (prefers-reduced-motion: reduce) { .warnbar.show, .panel, #size.up { animation: none; } }
 
 .btn.daily { min-height: 54px; background: #e3f3fd; line-height: 1.15; } .btn.daily small { display: block; font-size: 11.5px; font-weight: 700; color: var(--dim); }
-.hats { -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); padding-right: 30px; }
-/* on short screens Play stays in reach while the menu scrolls */
-#menu #play { position: sticky; bottom: 0; z-index: 1; }
+
+/* start card: your snowball, Play, and one line that says which game it starts */
+.mine { display: block; margin: 0 auto 6px; padding: 0; border: 0; background: none; font-weight: 800; font-size: 14px; } .mine span { display: inline-block; position: relative; margin-top: -14px; padding: 5px 13px; border-radius: 99px; background: #fff; border: 2px solid var(--line); } .mine i { font-style: normal; color: var(--blue); }
+#preview, #preview2 { display: block; margin: 0 auto; width: 132px; height: 132px; border-radius: 50%; background: radial-gradient(circle at 50% 70%, #cfe9fa, #8cc6ec); border: 3px solid var(--line); }
+#menu .tag { margin: 8px auto 12px; max-width: 300px; text-wrap: balance; } .go .best:empty { display: none; }
+.btn.pick { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 56px; line-height: 1.2; text-align: left; } .pick b, .pick small { display: block; } .pick small { font-size: 12.5px; font-weight: 700; color: var(--blue); } .pick .pics { display: flex; flex: none; gap: 2px; } .pick svg { width: 30px; height: 30px; }
+/* look card */
+#look .colors { margin: 12px 0 6px; } #look .colors button { height: 44px; } #look .colors i { width: 30px; height: 30px; }
+.hats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; } .hats button { width: auto; } .note { min-height: 2.7em; margin: 8px 0 0; font-size: 14px; line-height: 1.35; }
+/* game card */
+.opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; } .opts.three { grid-template-columns: repeat(3, 1fr); }
+.opts button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px; border: 3px solid rgba(15, 44, 72, .25); border-radius: 15px; background: #fff; } .opts svg { width: 46px; height: 46px; flex: none; } .opts small { font-size: 12.5px; line-height: 1.3; font-weight: 600; } .opts button.on { border-color: var(--blue); background: #e3f3fd; box-shadow: inset 0 0 0 1px var(--blue); }
+#setup .row .btn { min-height: 54px; margin: 0; } #setup .row #setup-close { flex: 0 0 34%; } #setup .row { padding-bottom: 5px; }
+.newst li:has(button) { padding: 0; border: 0; background: none; }
+.newst button { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px 0 6px; border: 2px solid var(--line); border-radius: 99px; background: #fff; font-weight: 800; } .newst button canvas { width: 34px; height: 34px; } .newst button.on { background: #d9f2e0; } .newst button.on::after { content: '✓'; }
+@media (max-height: 760px) { #preview { width: 104px; height: 104px; } #preview2 { width: 96px; height: 96px; } #setup h2, #look h2 { margin-bottom: 8px; } .opts svg { width: 38px; height: 38px; } }
+/* sideways phones: two columns, so nothing needs scrolling to start */
+@media (max-height: 560px) and (min-width: 600px) {
+  #menu .panel, #look .panel, #setup .panel { width: min(760px, 100%); padding: 12px 18px; }
+  #menu .panel { display: grid; grid-template-columns: 1fr 1.25fr; column-gap: 18px; align-items: center; } #menu h1, #menu .tag, #menu .mine { grid-column: 1; } #menu .go { grid-column: 2; grid-row: 1 / 4; }
+  #menu .btn { margin-top: 6px; } #menu .btn.primary { min-height: 52px; } #menu .btn.pick, #menu .btn.daily { min-height: 46px; } #menu .row { margin-top: 0; }
+  #over .panel { width: min(600px, 100%); padding: 12px 18px; } #over .score b { font-size: 42px; } #over .stats3, #over .newst { margin-top: 6px; } #over .best { margin: 4px 0; } #over .btn { margin-top: 4px; } #over .btn.primary { min-height: 50px; }
+  #look .panel { display: grid; grid-template-columns: 1fr 1.5fr; column-gap: 18px; align-items: center; } #look h2, #preview2, #look .colors, #look-close { grid-column: 1; } #look .hats { grid-column: 2; grid-row: 1 / 4; grid-template-columns: repeat(6, 1fr); } #look .note { grid-column: 2; grid-row: 4; } #preview2 { width: 76px; height: 76px; } #look .colors button { height: 40px; } #look .btn.primary { min-height: 46px; margin-top: 0; }
+  #setup h2 { display: none; } #setup .opts { gap: 6px; margin-bottom: 6px; } .opts button { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 0 8px; padding: 4px 8px; } .opts svg { width: 30px; height: 30px; } .opts small { flex-basis: 100%; font-size: 12px; } #setup .row .btn { min-height: 46px; }
+}
